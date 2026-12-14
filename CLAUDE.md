@@ -179,6 +179,16 @@ covers all of it, and is the **only** harness that runs the animated paths - see
   `check-drift.mjs` asserts it) while the plugin's `load()` hides iOS 26's scroll **top edge
   effect** on the web view, behind `#if compiler(>=6.2)` + `#available(iOS 26.0, *)` so an older
   Xcode still builds. Never compiled, like the rest of the Swift.
+- **The Home Screen web app's top edge (Dec 2026).** Two fixes for a dark band lying over the
+  header and its title. (1) The `::after` sheen **ramps in** from the safe-area line instead of
+  starting at full strength there; the hard step was a visible line. (2) **`#topEdge`**, a fixed,
+  solid `--gs1` strip the height of the safe area, is shown only in standalone (`display-mode:
+  standalone` or `navigator.standalone`, stamped as `html[data-standalone]` by the head script).
+  WebKit is reported to skip iOS 26's scroll edge effect where a fixed, full-width, solid box sits
+  on the top edge; a sticky header does not count. The header gradient now runs **top-to-bottom**
+  from `--gs1` at the safe-area line, so the strip joins it seamlessly. A diagonal gradient would
+  show a seam on the right. **Unverified on an iPhone**; if the blur survives, push the header
+  down in standalone only.
 - **Checkboxes are drawn** (`appearance:none`): the box fills and the tick is wiped in by a
   shrinking brand-coloured background layer - WebKit gives an `<input>` no `::before`/`::after`. They
   carry `min-width/min-height`, because several containers set `width:auto` on their checkbox and
