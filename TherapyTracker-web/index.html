@@ -9,6 +9,7 @@
 <title>GroundWork</title>
 <script>(function(){var d=document.documentElement;try{var t=localStorage.getItem('tt_theme');if(t!=='light'&&t!=='dark'){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}d.setAttribute('data-theme',t);
 d.setAttribute('data-palette','sage'); /* colour schemes are off - see PALETTES_ENABLED. Was: localStorage.getItem('tt_palette')||'sage' */
+if(navigator.standalone)d.setAttribute('data-standalone','');
 var n=localStorage.getItem('tt_practice');if(n)d.style.setProperty('--appname',JSON.stringify('⬡ '+n));
 }catch(e){d.setAttribute('data-theme','light');d.setAttribute('data-palette','sage');}})();</script>
 <style>
@@ -182,13 +183,31 @@ a{color:var(--brand)}
    with only a gradient here it fell back to the page's own pale --bg - and drew a light wash
    over the top of the header with a black clock on it. */
 header.top{position:sticky;top:0;z-index:30;color:#fff;
-  background:var(--gs1) linear-gradient(135deg,var(--gs1),var(--gs2));
+  background:var(--gs1) linear-gradient(180deg,var(--gs1) env(safe-area-inset-top),var(--gs2));
   padding:calc(env(safe-area-inset-top) + 14px) 18px 15px;display:flex;align-items:center;gap:10px;
   box-shadow:0 10px 30px -14px color-mix(in srgb,var(--gs2) 85%,transparent)}
 /* The sheen starts BELOW the status-bar strip. Spread over the whole header it put a 16% white
-   wash exactly where the clock sits, which read as the top of the app being faded. */
+   wash exactly where the clock sits, which read as the top of the app being faded. It also RAMPS
+   IN (Dec 2026): starting at full strength on the safe-area line drew a hard step there - a dark
+   band over the clock with a lighter one under it, which on a phone read as a shadow lying over
+   the top of the header. */
 header.top::after{content:"";position:absolute;inset:env(safe-area-inset-top) 0 0 0;pointer-events:none;
-  background:linear-gradient(180deg,rgba(255,255,255,.10),transparent 60%)}
+  background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.07) 14px,transparent 70%)}
+/* The status-bar strip in the Home Screen app (Dec 2026). iOS 26 draws its own "scroll edge
+   effect" - a darkening blur - over the top of an installed web app, and it laps down over the
+   header's title. No CSS switches it off; WebKit leaves it out where a FIXED, full-width, solid
+   box sits on the top edge, and a sticky header is not fixed. So this strip is that box: solid
+   --gs1, exactly the safe area tall, the same colour the header starts with (its gradient now
+   runs top-to-bottom from --gs1 at the safe-area line, so the join is invisible). Only in the
+   installed app - in a browser tab Safari's own bar sits there. Never inside .app: the page
+   stack transforms that, and a transformed ancestor turns fixed into absolute. Unverified on a
+   device at the time of writing - if the blur survives, the next step is pushing the header
+   down in standalone only. */
+#topEdge{display:none;position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);min-height:12px;
+  background:var(--gs1);z-index:31;pointer-events:none}
+@media (display-mode:standalone){#topEdge{display:block}}
+html[data-standalone] #topEdge{display:block}
+@media (min-width:900px){#topEdge{display:none!important}}
 header.top>*{position:relative;z-index:1}
 header.top h1{font-size:var(--t-lg);margin:0;font-weight:700;flex:1;letter-spacing:.01em}
 /* The header condenses as the page scrolls (Sep 2026) - pure CSS, driven by the scroll position
@@ -1389,6 +1408,7 @@ html[data-theme="dark"] #splash .sp-word span{color:#B7C7BC}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"></head>
 <body>
+<div id="topEdge" aria-hidden="true"></div>
 <!-- Launch screen. Drawn as inline SVG rather than the 2732² PNGs in icon-ideas/groundwork:
      it is a couple of hundred bytes instead of 2.4MB the service worker would have to precache
      for offline, it stays crisp at any size or aspect ratio, and it can follow the theme. Those
