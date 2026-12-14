@@ -770,11 +770,37 @@ Touch only - a mouse drag across a page is a text selection and a trackpad's hor
   - **The screen sells the route, not the feature.** Tax › Making Tax Digital's "Filing these" card exists because the old copy ended on *"this app cannot file for you"* - true, and a dead end. It states the three parts, marks the two GroundWork has already done, and links to HMRC's own software list. It must never name a vendor, promise a free option exists for this reader, or rule on whether their setup satisfies the rules; `mtd-what` / `mtd-route` / `mtd-exports` carry the detail. The full claims guard-rail list is `docs/tax-positioning-2026-09.md` §2.
 - **The standing disclaimer is `.vmsg calm`, not `.vmsg warn`** (Sep 2026). `taxDisclaimBar()` is on the screen every time Now or Estimate is opened and nothing has gone wrong, so in amber it shouted a caution at the reader on every visit - and a warning that is always on stops being read as a warning at all. It wears the dotted brand outline of the empty pinned-analytics card (`.card.pinempty`), which is this app's shape for "context, not a problem". **The words are unchanged and must stay** - the caveat is what makes the figures usable; only the shouting went. Anything that genuinely is news keeps `.warn` and keeps the amber.
 
+### Making Tax Digital (Dec 2026) - who is in, what to send, and whether it has gone
+Rebuilt for Charlotte's first quarter; the review behind it is `docs/mtd-review-2026-12.md`.
+`npm run test:mtd` (`scripts/check-mtd.mjs`, 39 checks, clock fixed to 14 Dec 2026).
+- **Who is in is decided from an EARLIER year's return.** `MTD_RULES`: 2024-25 over £50k → in
+  from 2026-27; 2025-26 over £30k → 2027-28; 2026-27 over £20k → 2028-29, on **qualifying income**
+  (`mtdQualifying`: turnover + other business income + `settings.mtd.extra`, i.e. before expenses;
+  employment pay never counts). `mtdCheck()` is pure and returns a row per rule plus a verdict
+  (`in` / `likely` / `no` / `unknown`). **Records that start partway through a year make that
+  year `unknown`, never `no`** - a part-year under the line says nothing.
+- **Her answer beats the suggestion.** `settings.mtd.from` ("2026-27"…, or "no") is set in the guide
+  (`mtdCheckSheet()`, from the status card on Tax › Making Tax Digital and an `mtd-status` moment
+  on Now). `mtdStartYear()` reads it, else the suggestion; everything keys off `mtdApplies(ty)`.
+  Not a schema bump - an older build ignores `settings.mtd`, it does not misread it.
+- **Updates are cumulative.** `mtdYTD(ty,n)` and `mtdRows()[i].yearToDate` run from 6 April to the
+  quarter's end - built by adding the quarters, so they always agree. The screen leads with the
+  year-to-date income and expenses (the two figures an update needs under £90k turnover).
+  **The .csv kept its rows and columns and gained `yearToDateFrom` / `yearToDate` at the end**, so
+  a mapping built on the old file still works.
+- **Due on the 7th of the month after the quarter** (`mtdDue`). `settings.mtd.sent["ty:n"]` = date
+  sent; `mtdOutstanding()` is closed, unsent quarters in years MTD applies to. Home raises one a
+  week before it is due (`attentionItems`).
+- **The screen opens on the year with an update outstanding** (`mtdDefaultYear`), so last year's
+  Q4 (due 7 May) is reachable after 6 April. `mtdYearSel` is module-level, like `trendSeg`.
+- **`mtdSendFlow(ty,n)`**: check records / figures / export / send / mark sent, on the `flowStart`
+  overlay, one `commit()` at the end.
+
 ### Tax moments & guided flows (added Aug 2026)
 `taxMoments()` is a **pure** function returning the seasonal cards that are live *today* - zero of them for most of the year. It adds no arithmetic: everything comes from `today()`, `curTaxYear()`, `prevTY`, `taxYearRec`, `nextTaxPayment`, `taxPot` and `mtdQuarters`.
 - **The ids carry their year** (`file-2025-26`, `jan-pay-2027`, `new-year-2027-28`, `mtd-q3-2026-27`). That is what makes dismissal safe: `settings.taxMoments[id] = <date dismissed>` silences *this* year's instance and next year's returns on its own. In settings rather than localStorage, like `coach.seen`, so it travels with a backup.
 - Windows: **file** 1–31 Jan (only while the ended year has no `liability` and isn't `filed`), **jan-pay** 1 Jan – 5 Feb and **jul-pay** 1 Jul – 5 Aug (only when `nextTaxPayment()` really is that date - a bill already ticked off gets no card), **new-year** 6 Apr – 31 May, **mtd-q_n_** for `MTD_MOMENT_DAYS` (35) after each quarter end.
-- **MTD is gated on `taxPot().projInc >= MTD_INCOME_FLOOR`** (£50,000). MTD for Income Tax does not reach a small practice, and a quarterly nudge it can only ignore is worse than no nudge. Both this tax year's quarters and last year's are scanned - the quarter ending 5 April belongs to a year that has ended before its five weeks are up.
+- **MTD is gated on `mtdApplies(ty)`** (Dec 2026, replacing `MTD_INCOME_FLOOR`, which compared this year's *projected* income with £50,000 - the wrong year and, from 2027, the wrong figure). A quarter's card appears when it closes and **stays until it is marked sent** (`keep:true`, no Dismiss). See **Making Tax Digital (Dec 2026)** below.
 - `nextTaxPayment()` and `taxPot()` are resolved **lazily, once**, so a month with no open window reaches neither.
 
 **Two of the moments launch a guided flow**, because the jobs behind them are done once a year and are therefore the ones nobody remembers how to do. Both run on the existing `flowStart` overlay.

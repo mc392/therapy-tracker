@@ -8954,7 +8954,7 @@ function nextTaxPayment(){
   return {when:row.due,amount:row.total,ty:row.parts[0].ty,row,what:taxRowLabel(row)};
 }
 function taxPartLabel(p){
-  if(p.kind==="balancing")return (p.amount<0?"Overpaid on "+p.ty:"Balancing payment for "+p.ty);
+  if(p.kind==="balancing")return (p.amount<0?"HMRC owes you - overpaid for "+p.ty:"Balancing payment for "+p.ty);
   return (p.kind==="poa1"?"First":"Second")+" payment on account for "+p.ty;
 }
 function taxRowLabel(row){
@@ -9244,14 +9244,25 @@ infoDef("mtd-what","What Making Tax Digital asks for",
   '<div class="acc-work"><div><b>Digital records</b> - your income and costs kept in software rather than on paper.</div>'+
   '<div><b>A quarterly update</b> - totals for the period, sent through software HMRC has recognised.</div>'+
   '<div><b>A final declaration</b> - after the year ends, the return proper.</div></div>'+
-  '<p class="small mt">It reaches you on turnover, not profit: over £50,000 from April 2026, over £30,000 from April 2027, over £20,000 from April 2028. Below that nothing changes for you yet.</p>'+
-  '<p class="small muted">The quarters run 6 Apr–5 Jul, 6 Jul–5 Oct, 6 Oct–5 Jan and 6 Jan–5 Apr, and each update is due about a month after its quarter closes.</p>');
+  '<p class="small mt"><b>Each update is the year so far.</b> The second one covers 6 April to 5 October, not just July to October, so a mistake in an earlier quarter is put right in the next one.</p>'+
+  '<p class="small">The quarters end 5 July, 5 October, 5 January and 5 April. Updates are due <b>7 August, 7 November, 7 February and 7 May</b>.</p>'+
+  '<p class="small">With turnover under £90,000 an update can be just <b>total income and total expenses</b>.</p>'+
+  '<p class="small"><b>Then the final declaration</b>, by 31 January after the year ends. It takes the place of the tax return: you confirm the year, add anything else (a salary, savings), and HMRC works out the tax. Afterwards, put HMRC\u2019s figure in with <b>Enter what HMRC said</b> on Pot &amp; payments, as you do now.</p>'+
+  '<p class="small muted">In your first year in MTD, a late quarterly update carries no penalty point. Late payment and a late final declaration are penalised as before. Who has to join, and when: '+infoLink("mtd-who","Am I in it?")+'</p>');
+infoDef("mtd-who","Am I in Making Tax Digital?",
+  '<p class="small">It depends on your <b>qualifying income</b>: everything you earn from self-employment and property, <b>before expenses</b>. Pay from a job, pensions and savings do not count.</p>'+
+  '<div class="acc-work"><div>Over <b>£50,000</b> in 2024-25 \u2192 in from <b>6 April 2026</b></div>'+
+  '<div>Over <b>£30,000</b> in 2025-26 \u2192 in from <b>6 April 2027</b></div>'+
+  '<div>Over <b>£20,000</b> in 2026-27 \u2192 in from <b>6 April 2028</b></div></div>'+
+  '<p class="small mt">The figure is the one on that year\u2019s <b>tax return</b>, so the year that decides it has always ended before you join. Once in, you stay in unless your income drops under the threshold for three years in a row.</p>'+
+  '<p class="small">HMRC writes to people it expects to join, and your HMRC online account shows it. Some people are exempt or can ask to be. If HMRC tells you something different from the app, HMRC is right.</p>'+
+  '<p class="small muted">The app works this out from what you have logged here. Records that start partway through a year make that year look smaller than it was.</p>');
 infoDef("mtd-route","Getting a quarter filed",
   '<p class="small">Three parts, and this app does two of them.</p>'+
   '<div class="acc-work"><div><b>1. The records.</b> Logging sessions here <i>is</i> keeping a digital record - dated, priced, and already sorted into the tax-return box each cost belongs in.</div>'+
   '<div><b>2. The totals.</b> The quarterly table, on whichever basis you have set, reconciled to the same figures as the rest of the Tax tab.</div>'+
   '<div><b>3. The submission.</b> Not this app. It needs software HMRC has recognised, which needs a server GroundWork deliberately does not have.</div></div>'+
-  '<p class="small mt"><b>Why export a file rather than copy the numbers.</b> MTD wants the figures to travel <i>digitally</i> from your records to HMRC - a <b>digital link</b>. Reading a total off one screen and typing it into another breaks that chain; moving a file does not. It is also simply less error-prone at the point where a typo becomes a wrong submission.</p>'+
+  '<p class="small mt"><b>Why export a file rather than copy the numbers.</b> MTD expects the figures to travel <i>digitally</i> from your records to HMRC. Moving a file is the safest way to do that - and simply less error-prone at the point where a typo becomes a wrong submission. If you are unsure whether typing the two totals in is acceptable in your case, ask your accountant.</p>'+
   '<p class="small">Software that takes figures from a spreadsheet and sends them is usually called <b>bridging software</b>. HMRC lists what is recognised, free options included, and that list is the place to look rather than any recommendation from here - it stays current and we would not.</p>'+
   '<p class="small"><a href="https://www.gov.uk/guidance/find-software-that-works-with-making-tax-digital-for-income-tax" target="_blank" rel="noopener">HMRC’s list of software ›</a> · <a href="https://www.gov.uk/guidance/choose-the-right-software-for-making-tax-digital-for-income-tax" target="_blank" rel="noopener">Choosing between them ›</a></p>'+
   '<p class="small muted">Whether a particular set of tools meets the rules in your circumstances is a question for your accountant. This app keeps records and adds them up; it makes no claim about your filing.</p>');
@@ -9810,7 +9821,6 @@ VIEWS.tax=function(){
    cannot drift from the screen it links to. "Now" summarises; it never replaces the detail.
    ============================================================================ */
 const MTD_MOMENT_DAYS=35;       /* how long after a quarter closes its prompt stays up */
-const MTD_INCOME_FLOOR=50000;   /* MTD for Income Tax does not reach a practice below this */
 
 function taxMomentsMap(){const sg=settings();return (sg.taxMoments=sg.taxMoments||{});}
 
@@ -9828,8 +9838,6 @@ function taxMoments(){
      actually open - most of the year nothing below asks for them at all. */
   let _np,_npDone=false;
   const nextPay=()=>{if(!_npDone){_np=nextTaxPayment();_npDone=true;}return _np;};
-  let _mtd=null;
-  const mtdApplies=()=>{if(_mtd==null)_mtd=(taxPot().projInc>=MTD_INCOME_FLOOR);return _mtd;};
 
   /* Self Assessment season. Only while there is actually something to do: the year has ended and
      nothing has been entered from HMRC for it. */
@@ -9865,22 +9873,29 @@ function taxMoments(){
       body:"Your student loan plan, where you pay tax and your use-of-home claim carry forward automatically - confirm they’re still right for <b>"+esc(ty)+"</b>.",
       cta:{label:"Check them ›",action:()=>startNewYearFlow(ty)}});
 
-  /* MTD quarters. Gated on projected income, because MTD for Income Tax does not reach a small
-     practice at all and a quarterly nudge it can ignore is worse than no nudge. Both this tax
-     year's quarters and last year's are checked - the quarter ending 5 April belongs to a year
-     that has ended by the time its five weeks are half over. */
-  [ty,pTY].forEach(qy=>{mtdQuarters(qy).forEach(q=>{
-    const from=q.to, to=addDays(q.to,MTD_MOMENT_DAYS);
-    if(!live(from,to))return;
-    if(!mtdApplies())return;
-    out.push({id:"mtd-q"+q.n+"-"+qy,from:from,to:to,
-      title:"MTD quarter "+q.n+" has closed",
-      body:"The quarter <b>"+esc(q.label)+"</b> of "+esc(qy)+" ended on <b>"+fmtD(q.to)+"</b>."+
-        "<p>Its totals are ready to hand to your accountant or to bridging software.</p>",
-      cta:{label:"Open the quarterly figures ›",action:()=>go("tax",{seg:"mtd"})}});
-  });});
+  /* MTD quarters (reworked Dec 2026). Only for years MTD applies to - her own answer, or the
+     app's suggestion from the right earlier year until she gives one (mtdStartYear). A quarter's
+     card appears when it closes and STAYS until it is marked sent: it is not dismissible, because
+     a dismissed reminder for an update still owed is the one way this prompt can do harm. */
+  mtdOutstanding().forEach(o=>{
+    const late=o.due<t;
+    out.push({id:"mtd-q"+o.q.n+"-"+o.ty,from:o.q.to,to:o.due,keep:true,
+      title:"MTD update for quarter "+o.q.n+(late?" was due "+fmtDM(o.due):" \u00b7 due "+fmtDM(o.due)),
+      body:"Your figures for <b>6 Apr \u2013 "+fmtDM(o.q.to)+"</b> ("+esc(o.ty)+") are ready to send."+
+        (late?"<p>It is past the date. Send it as soon as you can - in your first year in MTD a late update carries no penalty point.</p>":""),
+      cta:{label:"Walk me through it \u203a",action:()=>mtdSendFlow(o.ty,o.q.n)}});
+  });
+  /* Not answered yet, and the app thinks she may be in: ask once, dismissibly. */
+  if(!mtdCfgR().from){const v=mtdCheck();
+    if(v.kind==="in"||v.kind==="likely"||v.kind==="unknown")
+      out.push({id:"mtd-status",from:t,to:t,
+        title:"Are you in Making Tax Digital?",
+        body:v.kind==="in"?"Your records suggest you join from <b>6 April "+v.start.slice(0,4)+"</b>. Confirm it so the quarterly reminders are right."
+          :v.kind==="likely"?"You look on track to join from <b>6 April "+v.start.slice(0,4)+"</b>. Check it against your figures."
+          :"Your records don\u2019t go back far enough to tell. A minute with your last tax return will.",
+        cta:{label:"Work it out \u203a",action:()=>mtdCheckSheet()}});}
 
-  return out.filter(m=>!dis[m.id]);
+  return out.filter(m=>m.keep||!dis[m.id]);
 }
 
 function drawNow(host){
@@ -9893,7 +9908,7 @@ function drawNow(host){
   const momHTML=moments.map((m,i)=>'<div class="card mom">'+
     '<div class="row" style="justify-content:space-between;align-items:baseline;gap:10px">'+
       '<h2 style="margin:0">'+gi("calendar")+' '+esc(m.title)+'</h2>'+
-      '<span class="small muted" data-momx="'+esc(m.id)+'" style="cursor:pointer;white-space:nowrap">Dismiss</span></div>'+
+      (m.keep?'':'<span class="small muted" data-momx="'+esc(m.id)+'" style="cursor:pointer;white-space:nowrap">Dismiss</span>')+'</div>'+
     '<div class="small" style="margin-top:8px">'+m.body+'</div>'+
     '<button class="btn sec sm mt" data-momgo="'+i+'">'+esc(m.cta.label)+'</button></div>').join("");
 
@@ -9921,7 +9936,11 @@ function drawNow(host){
     '<div class="row" style="justify-content:space-between;align-items:baseline;gap:8px">'+
       '<h2 style="margin:0">Keep in your pot</h2><span class="small muted" style="white-space:nowrap">pot &amp; payments ›</span></div>'+
     '<div class="nv">'+money(pot.target)+'</div>'+
-    '<div class="nl">that’s about '+Math.round(pot.rate*100)+'% of everything you’re paid</div>'+verdict+'</div>';
+    /* At 0% the whole figure is a bill from a year that has ended, and "about 0% of everything
+       you're paid" beside £1,286 reads as a contradiction. Say where it comes from instead. */
+    '<div class="nl">'+(Math.round(pot.rate*100)===0&&pot.target>0
+      ?'for tax on a year that has already ended - nothing extra to set aside yet this year'
+      :'that’s about '+Math.round(pot.rate*100)+'% of everything you’re paid')+'</div>'+verdict+'</div>';
 
   const nextCard='<div class="card nowcard" id="nowNext">'+
     '<div class="row" style="justify-content:space-between;align-items:baseline;gap:8px">'+
@@ -10367,6 +10386,7 @@ function periodBreakdownSheet(title,from,to,extra){
   const body=el('<div></div>');
   body.innerHTML=(extra||"")+breakdownHTML(profitBreakdown(from,to));
   openSheet(title,body);
+  return body;
 }
 
 /* ===== Making Tax Digital =====
@@ -10468,8 +10488,13 @@ const MTD_HMRC_FIELD={16:"other",20:"carVanTravelExpenses",21:"premisesRunningCo
    surface is somebody's quarterly update. */
 function mtdRows(ty){
   const p2=n=>Math.round(n*100)/100;
+  /* Running totals from 6 April: HMRC's quarterly update is CUMULATIVE (Dec 2026). Built by adding
+     the quarters up, so a file's year-to-date figures are always its own quarters summed. */
+  const run={turnover:0,other:0,boxes:{},exp:0};
   return mtdQuarters(ty).map(q=>{
     const p=mtdPeriod(q);
+    run.turnover+=p.turnover; run.other+=p.other; run.exp+=p.expTotal;
+    Object.keys(p.boxes).forEach(b=>{run.boxes[b]=(run.boxes[b]||0)+p.boxes[b];});
     /* THE FIXED SET, and the zeros are the point. Emitting only the boxes that happen to have a
        figure means the rows move between quarters: a consumer that worked out "the third expense
        row is box 21" from Q1 silently reads something else in Q2. A few £0.00 lines cost nothing
@@ -10484,15 +10509,19 @@ function mtdRows(ty){
     return {period:q.n,label:q.label,from:isoD(q.from),to:isoD(q.to),
       income:{turnover:p2(p.turnover),other:p2(p.other)},
       expenses:boxes.map(b=>({sa103Box:b,name:SA103[b]||"",hmrcField:MTD_HMRC_FIELD[b]||"",
-        amount:p2(p.boxes[b]||0)})),
-      expenseTotal:p2(p.expTotal),net:p2(p.net)};
+        amount:p2(p.boxes[b]||0),yearToDate:p2(run.boxes[b]||0)})),
+      expenseTotal:p2(p.expTotal),net:p2(p.net),
+      yearToDate:{from:isoD(tyBounds(ty).start),to:isoD(q.to),
+        income:{turnover:p2(run.turnover),other:p2(run.other)},
+        expenseTotal:p2(run.exp),net:p2(run.turnover+run.other-run.exp)},
+      due:isoD(mtdDue(q))};
   });
 }
 const MTD_EXPORT_NOTE="Quarterly totals for MTD for Income Tax. Not a submission - GroundWork is not "+
   "HMRC-recognised software and cannot file. Hand these to your accountant, or to software that files. "+
   "sa103Box is the box on the SA103 self-employment pages; hmrcField is the matching property name in "+
   "HMRC's Self Employment Business API, offered to make mapping easier and not as a filing instruction. "+
-  "Amounts are in GBP. Periods are the standard MTD quarters (6 Apr - 5 Jul and so on); if you have "+
+  "Amounts are in GBP. 'amount' is the quarter on its own; 'yearToDate' runs from 6 April to the quarter's end and is what a quarterly update carries. Periods are the standard MTD quarters (6 Apr - 5 Jul and so on); if you have "+
   "elected calendar quarters these dates will not match yours.";
 function mtdExportJSON(ty){
   const out={app:"GroundWork",generated:new Date().toISOString(),taxYear:ty,
@@ -10511,17 +10540,20 @@ function mtdExportJSON(ty){
    mappable once rather than re-checked every quarter. `sa103Box` and `hmrcField` are there so
    whoever files can match a row to a box or an API property without reading the descriptions. */
 function mtdExportCSV(ty){
-  const cols=["taxYear","basis","period","periodLabel","from","to","section","sa103Box","hmrcField","description","amount"];
+  /* yearToDate is the figure an update carries - HMRC's updates are cumulative from 6 April.
+     Added as columns AFTER amount (Dec 2026), so the row set and every existing column stay where
+     a mapping already expects them. */
+  const cols=["taxYear","basis","period","periodLabel","from","to","section","sa103Box","hmrcField","description","amount","yearToDateFrom","yearToDate"];
   const rows=[cols.join(",")];
   const basis=taxBasis();
-  const put=(r,section,box,field,desc,amt)=>rows.push([ty,basis,r.period,r.label,r.from,r.to,
-    section,box==null?"":box,field||"",desc,amt.toFixed(2)].map(csvCell).join(","));
-  mtdRows(ty).forEach(r=>{
-    put(r,"income",15,"turnover","Turnover - session fees",r.income.turnover);
-    put(r,"income",16,"other","Other business income",r.income.other);
-    r.expenses.forEach(e=>put(r,"expense",e.sa103Box,e.hmrcField,e.name,e.amount));
-    put(r,"total",null,"","Total expenses",r.expenseTotal);
-    put(r,"total",null,"","Net for the quarter",r.net);
+  const put=(r,section,box,field,desc,amt,ytd)=>rows.push([ty,basis,r.period,r.label,r.from,r.to,
+    section,box==null?"":box,field||"",desc,amt.toFixed(2),r.yearToDate.from,ytd.toFixed(2)].map(csvCell).join(","));
+  mtdRows(ty).forEach(r=>{const y=r.yearToDate;
+    put(r,"income",15,"turnover","Turnover - session fees",r.income.turnover,y.income.turnover);
+    put(r,"income",16,"other","Other business income",r.income.other,y.income.other);
+    r.expenses.forEach(e=>put(r,"expense",e.sa103Box,e.hmrcField,e.name,e.amount,e.yearToDate));
+    put(r,"total",null,"","Total expenses",r.expenseTotal,y.expenseTotal);
+    put(r,"total",null,"","Net (amount: the quarter; yearToDate: the year so far)",r.net,y.net);
   });
   /* A trailing comment line would break a naive parser, so the caveat rides in a cell of its
      own row instead - visible in a spreadsheet, and skipped by anything filtering on `section`. */
@@ -10539,6 +10571,252 @@ function mtdExportCSV(ty){
    stays free of plusLocked(), and the format argument defaults so any older caller still works. */
 function mtdExport(ty,fmt){
   return fmt==="csv"?mtdExportCSV(ty):mtdExportJSON(ty);
+}
+
+/* ===== Am I in Making Tax Digital? (Dec 2026) =====
+   HMRC decides from an EARLIER year's return, not from how this year is going: the 2024-25 return
+   decides April 2026 (over £50,000), 2025-26 decides April 2027 (over £30,000), 2026-27 decides
+   April 2028 (over £20,000). The test is QUALIFYING income - self-employment plus property, gross,
+   BEFORE expenses. Employment pay does not count. This replaced MTD_INCOME_FLOOR, which compared
+   this year's PROJECTED income with £50,000 - the wrong year and, from 2027, the wrong figure.
+
+   The app only ever SUGGESTS. settings.mtd.from is the reader's answer, from HMRC's letter or her
+   HMRC account, and once given it decides everything (reminders, the Home prompt, the jobs list).
+   Until then the suggestion stands in, and the MTD screen asks her to confirm it.
+
+   settings.mtd = {from:"2027-28"|...|"no", extra:<other qualifying income a year>,
+                   sent:{"2027-28:1":"2027-08-03"}}. Not a schema bump: an older build has no MTD
+   reminders at all, so it ignores these fields rather than misreading them. */
+const MTD_RULES=[
+  {start:"2026-27",test:"2024-25",over:50000},
+  {start:"2027-28",test:"2025-26",over:30000},
+  {start:"2028-29",test:"2026-27",over:20000}];
+const MTD_VAT_THRESHOLD=90000;  /* under it, an update can be just total income and total expenses */
+function mtdCfgR(){return settings().mtd||{};}
+function mtdCfgW(){const sg=settings();return (sg.mtd=sg.mtd||{});}
+function mtdExtra(){const x=+mtdCfgR().extra;return x>0?x:0;}
+/* Gross income from this practice for a tax year, on the basis in force (what box 15 + 16 of the
+   return would say), plus whatever other qualifying income the reader has told us about. */
+function mtdQualifying(ty){const b=tyBounds(ty);
+  return mtdTurnover(b.start,b.end)+mtdOtherIncome(b.start,b.end)+mtdExtra();}
+function mtdFirstRecord(){let m=null;
+  S.sessions.forEach(x=>{const d=x.date?parseD(x.date):null;if(d&&(!m||d<m))m=d;});
+  return m;}
+/* Pure. One row per rule with the reader's own figure, and an overall verdict:
+     in       - a finished year's records are over the line: start from that year
+     likely   - the year that decides it is still running, and on track to be over
+     no       - every year that could decide it so far is under the line
+     unknown  - the records do not reach far enough back to say */
+function mtdCheck(){
+  const t=today(), first=mtdFirstRecord();
+  const rows=MTD_RULES.map(r=>{
+    const b=tyBounds(r.test), inc=mtdQualifying(r.test);
+    const started=b.start<=t, running=started&&b.end>=t;
+    let cover="full", since=null;
+    if(!first||first>b.end)cover="none";
+    else if(first>addDays(b.start,31)){cover="partial";since=first;}
+    let proj=null;
+    if(running){const frac=(t-b.start)/(b.end-b.start);proj=frac>0.08?inc/frac:null;}
+    let res;
+    if(!started)res="future";
+    else if(running)res=cover==="none"||proj==null?"unknown":(proj>r.over?"likely":"unlikely");
+    else if(inc>r.over)res="yes";
+    else if(cover!=="full")res="unknown";
+    else res="no";
+    return Object.assign({},r,{inc,proj,running,cover,since,res});});
+  let kind="no", start=null, atLatest=false, gap=false;
+  for(const r of rows){
+    if(r.res==="yes"){kind="in";start=r.start;atLatest=gap;break;}
+    if(r.res==="likely"){kind="likely";start=r.start;atLatest=gap;break;}
+    if(r.res==="unknown"||r.res==="unlikely")gap=gap||r.res==="unknown";
+    if(r.res==="unknown"&&kind==="no")kind="unknown";
+  }
+  if(kind==="unknown"&&!start&&!gap)kind="no";
+  return {kind,start,atLatest,rows};
+}
+/* The year she starts, as far as the app knows: her own answer first, then the suggestion. */
+function mtdStartYear(){
+  const f=mtdCfgR().from;
+  if(f==="no")return null;
+  if(f)return f;
+  const v=mtdCheck();
+  return (v.kind==="in"||v.kind==="likely")?v.start:null;
+}
+function mtdApplies(ty){const s=mtdStartYear();return !!s&&ty>=s;}
+/* The standard quarter's update is due on the 7th of the month after it closes. */
+function mtdDue(q){return new Date(q.to.getFullYear(),q.to.getMonth()+1,7);}
+function mtdSentOn(ty,n){return ((mtdCfgR().sent)||{})[ty+":"+n]||null;}
+/* The quarters that have closed and not been marked sent, oldest first, in years MTD applies to. */
+function mtdOutstanding(){
+  const t=today(), ty=curTaxYear(), out=[];
+  [prevTY(ty),ty].forEach(y=>{if(!mtdApplies(y))return;
+    mtdQuarters(y).forEach(q=>{if(q.to<t&&!mtdSentOn(y,q.n))out.push({ty:y,q,due:mtdDue(q)});});});
+  return out;
+}
+/* Year to date - what an update actually carries. HMRC's update for quarter 2 covers 6 April to
+   5 October, not July to October alone, so this is the figure to send. */
+function mtdYTD(ty,n){
+  const qs=mtdQuarters(ty).filter(q=>q.n<=n);
+  let inc=0,exp=0;
+  qs.forEach(q=>{const p=mtdPeriod(q);inc+=p.turnover+p.other;exp+=p.expTotal;});
+  return {from:tyBounds(ty).start,to:qs[qs.length-1].to,income:inc,expenses:exp,net:inc-exp};
+}
+function gbpSigned(n){n=Math.round(n);return (n<0?"−":"")+gbp(Math.abs(n));}
+let mtdYearSel=null;
+function mtdDefaultYear(){
+  const o=mtdOutstanding();
+  return o.length?o[0].ty:curTaxYear();
+}
+
+/* The guide: "which category am I in?", worked out from her own records, with her answer saved. */
+function mtdCheckSheet(){
+  const body=el('<div></div>');
+  const draw=()=>{
+    const v=mtdCheck(), cfg=mtdCfgR(), money=x=>gbp(Math.round(x));
+    const rowHTML=r=>{
+      const fig=r.running?r.proj:r.inc;
+      const res=r.res==="yes"?'<span class="chip y">over</span>'
+        :r.res==="no"?'<span class="chip na">under</span>'
+        :r.res==="likely"?'<span class="chip f">on track to be over</span>'
+        :r.res==="unlikely"?'<span class="chip na">on track to be under</span>'
+        :r.res==="future"?'<span class="chip na">not started</span>'
+        :'<span class="chip f">can’t tell</span>';
+      const note=r.res==="future"?'This year has not started yet.'
+        :r.cover==="none"?'No sessions are recorded for '+esc(r.test)+'. Use the turnover on that year’s tax return (box 15, plus box 16).'
+        :r.cover==="partial"?'Your records here start on '+fmtD(r.since)+', so this is <b>part of the year only</b>. The turnover on your '+esc(r.test)+' tax return is the figure that counts.'
+        :r.running?'So far: '+money(r.inc)+'. The year is still running, so this is a projection.'
+        :'';
+      return '<div class="list-item" style="cursor:default"><div class="li-main">'+
+        '<div class="li-title">From 6 April '+r.start.slice(0,4)+' <span class="muted">if '+esc(r.test)+' was over '+money(r.over)+'</span></div>'+
+        '<div class="li-sub" style="white-space:normal">Your '+esc(r.test)+': <b>'+(fig==null||r.cover==="none"?'-':money(fig))+'</b> '+res+(note?'<br>'+note:'')+'</div></div></div>';};
+    const verdict=v.kind==="in"?'On your records you are <b>in Making Tax Digital from 6 April '+v.start.slice(0,4)+'</b> ('+esc(v.start)+')'+(v.atLatest?' at the latest - an earlier year could not be checked':'')+'.'
+      :v.kind==="likely"?'You are <b>on track to join from 6 April '+v.start.slice(0,4)+'</b> ('+esc(v.start)+'), if '+esc(MTD_RULES.find(r=>r.start===v.start).test)+' ends over the line'+(v.atLatest?' - or sooner, as an earlier year could not be checked':'')+'.'
+      :v.kind==="unknown"?'Your records here <b>don’t go back far enough</b> to say. Check the turnover on the tax returns named below.'
+      :'On your records you are <b>not in Making Tax Digital</b> under the dates announced so far.';
+    const pick=[["2026-27","From 6 April 2026"],["2027-28","From 6 April 2027"],["2028-29","From 6 April 2028"],["no","Not in it yet"]];
+    body.innerHTML='<p class="small">MTD reaches you on <b>gross income before expenses</b> from self-employment and property, measured from an <b>earlier year’s tax return</b>. Pay from a job does not count. '+infoLink("mtd-who","More on this")+'</p>'+
+      '<div class="vmsg '+(v.kind==="no"?'ok':v.kind==="unknown"?'':'warn')+'">'+verdict+'</div>'+
+      '<div class="grp-h" style="margin-top:12px">The three start dates, against your figures</div>'+
+      v.rows.map(rowHTML).join("")+
+      '<p class="small muted">Counted on the '+esc(basisLabel().toLowerCase())+'. Your tax return’s turnover is the figure HMRC uses, so if the two differ, go by the return.</p>'+
+      '<label style="margin-top:10px">Other self-employed or rental income, per year (£)</label>'+
+      '<input type="number" min="0" step="1" id="mtdExtra" placeholder="Usually blank" value="'+(mtdExtra()||"")+'">'+
+      '<p class="small muted">Only if you have a second business or let out property. It counts towards the threshold too.</p>'+
+      '<div class="grp-h" style="margin-top:14px">What does HMRC say?</div>'+
+      '<p class="small muted" style="margin-top:0">HMRC writes to people it expects to join, and your HMRC online account shows it. Your answer here decides the reminders.</p>'+
+      '<div class="seg" id="mtdFrom" style="flex-wrap:wrap">'+pick.map(p=>'<button data-f="'+p[0]+'" class="'+(cfg.from===p[0]?"on":"")+'">'+p[1]+'</button>').join("")+'</div>'+
+      (cfg.from?'<p class="small" style="margin-top:8px"><span class="taxlink" id="mtdFromClr">Not sure - go by the app’s suggestion</span></p>'
+        :'<p class="small muted" style="margin-top:8px">Not answered yet, so the app goes by its suggestion above.</p>');
+    wireInfo(body);
+    body.querySelectorAll("#mtdFrom button").forEach(b=>b.onclick=async()=>{
+      mtdCfgW().from=b.dataset.f;
+      await commit("Making Tax Digital: "+(b.dataset.f==="no"?"not in it yet":"in from "+b.dataset.f));
+      Sfx.tick();toast("Saved");draw();});
+    const clr=body.querySelector("#mtdFromClr");
+    if(clr)clr.onclick=async()=>{delete mtdCfgW().from;await commit("Making Tax Digital: going by the app’s suggestion");draw();};
+    const ex=body.querySelector("#mtdExtra");
+    ex.onchange=async()=>{const n=+ex.value;const c=mtdCfgW();
+      if(n>0)c.extra=Math.round(n);else delete c.extra;
+      await commit("Making Tax Digital: other qualifying income");draw();};
+  };
+  draw();
+  openSheet("Am I in Making Tax Digital?",body);
+  /* Redraw the screen underneath once the sheet goes, so the status card shows the new answer. */
+  const back=()=>{if(cur==="tax")go("tax",{keepScroll:true});};
+  const obs=new MutationObserver(()=>{const s=document.getElementById("sheet");
+    if(s&&!s.classList.contains("open")){obs.disconnect();back();}});
+  const s=document.getElementById("sheet"); if(s)obs.observe(s,{attributes:true,attributeFilter:["class"]});
+}
+
+async function mtdMarkSent(ty,n,iso){
+  const c=mtdCfgW(); c.sent=c.sent||{};
+  if(iso)c.sent[ty+":"+n]=iso; else delete c.sent[ty+":"+n];
+  return commit(iso?"Marked MTD quarter "+n+" of "+ty+" as sent":"Unmarked MTD quarter "+n+" of "+ty);
+}
+
+/* Four times a year, so nobody remembers the steps. Same overlay and staging rules as the
+   after-you-file flow: nothing is written until the last button. */
+function mtdSendFlow(ty,n){
+  if(_flow)return;
+  const q=mtdQuarters(ty).find(x=>x.n===n); if(!q)return;
+  const money=x=>gbp(Math.round(x)), t=today();
+  const w={sentOn:isoD(t)};
+  const ytd=mtdYTD(ty,n), alone=mtdPeriod(q), due=mtdDue(q);
+  const ytdLabel="6 Apr "+ty.slice(0,4)+" – "+fmtD(q.to);
+  const cash=taxBasis()==="cash";
+
+  const stepCheck={emoji:gi("list"), h:"First, check your records",
+    sub:"Quarter "+n+" of "+esc(ty)+" ended on "+fmtD(q.to)+". The update is due by <b>"+fmtD(due)+"</b>.",
+    mount(host){
+      const unpaid=S.sessions.filter(x=>{const d=parseD(x.date);if(!d||d<tyBounds(ty).start||d>q.to)return false;
+        const dv=derive(x);return dv.earns&&(dv.rate||0)>0&&!x.paidDate;}).length;
+      const room=S.sessions.filter(x=>{const d=parseD(x.date);return d&&d>=tyBounds(ty).start&&d<=q.to&&derive(x).roomOwed;}).length;
+      const items=[];
+      items.push([gi("money"),unpaid?plural(unpaid,"session")+" up to "+fmtDM(q.to)+" still unpaid":"Every session up to "+fmtDM(q.to)+" is marked paid",
+        unpaid?(cash?"On the cash basis a payment counts when it arrives - if any of these were paid by "+fmtDM(q.to)+", tick them off first.":"They still count as income; ticking them off only matters for chasing."):""]);
+      if(anyPerUseRoom())items.push([gi("rooms"),room?plural(room,"room fee")+" not settled":"Room fees settled",room&&cash?"A fee counts as a cost when it is paid.":""]);
+      items.push([gi("receipts"),"Every cost entered?","Subscriptions, insurance, training, travel. Anything missing goes in under Money › Costs & income."]);
+      host.innerHTML=ovPoints(items)+
+        '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">'+
+          (unpaid?'<button class="btn ghost sm" id="mfUnpaid">Unpaid sessions ›</button>':'')+
+          '<button class="btn ghost sm" id="mfCosts">Costs &amp; income ›</button></div>'+
+        '<p class="prev">Leaving to fix something closes this walkthrough. Start it again from Tax › Making Tax Digital.</p>';
+      const u=host.querySelector("#mfUnpaid"); if(u)u.onclick=()=>{flowClose();goSessions("unpaid");};
+      host.querySelector("#mfCosts").onclick=()=>{flowClose();go("money",{seg:"costs"});};
+    }};
+
+  const stepFigures={emoji:gi("table"), h:"Your figures to send",
+    sub:"Each update is the year <b>so far</b>: "+esc(ytdLabel)+".",
+    mount(host){
+      host.innerHTML='<div class="setsum">'+
+          '<div><span>Income</span><b>'+money(ytd.income)+'</b></div>'+
+          '<div><span>Expenses</span><b>'+money(ytd.expenses)+'</b></div>'+
+          '<div><span>Profit so far</span><b>'+gbpSigned(ytd.net)+'</b></div></div>'+
+        '<p class="small mt">With turnover under '+money(MTD_VAT_THRESHOLD)+' a year, these <b>two totals - income and expenses -</b> are all an update needs. Most software will ask for exactly these.</p>'+
+        (n>1?'<p class="small muted">Quarter '+n+' on its own: income '+money(alone.turnover+alone.other)+', expenses '+money(alone.expTotal)+'. You don’t send this - it is already inside the totals above.</p>':'')+
+        (ytd.income*4/n>MTD_VAT_THRESHOLD?'<div class="ovnote">Your turnover is heading over '+money(MTD_VAT_THRESHOLD)+', so expenses may need sending box by box. The export has every box; your software or accountant will say which it needs.</div>':'');
+    }};
+
+  const stepExport={emoji:gi("export"), h:"Take the figures with you",
+    sub:"A file is the safest way to move them - nothing to mistype.",
+    mount(host){
+      host.innerHTML='<button class="btn sec" id="mfCsv" style="width:100%">'+gi("table")+' Export the .csv for '+esc(ty)+'</button>'+
+        '<p class="small muted mt">The <b>yearToDate</b> column holds the figures to send. Bridging software reads this file; an accountant can open it in Excel. '+infoLink("mtd-exports","Which file for what")+'</p>'+
+        '<p class="prev">Or just note the two totals from the last screen.</p>';
+      wireInfo(host);
+      host.querySelector("#mfCsv").onclick=()=>mtdExportCSV(ty);
+    }};
+
+  const stepSend={emoji:gi("plane"), h:"Send them to HMRC",
+    sub:"This part happens outside GroundWork.",
+    mount(host){
+      host.innerHTML=ovPoints([
+          [gi("plane"),"In your MTD software","Bridging software takes the figures from the .csv and sends them. Your accountant can do it for you instead."],
+          [gi("calendar"),"By "+fmtD(due),"In your first year in MTD, a late quarterly update does not get a penalty point. It still has to be sent."]])+
+        '<p class="small mt"><a href="https://www.gov.uk/guidance/find-software-that-works-with-making-tax-digital-for-income-tax" target="_blank" rel="noopener">HMRC’s list of software ›</a></p>'+
+        '<p class="prev">Not sent it yet? Close this and come back - the reminder stays until you mark it sent.</p>';
+    }};
+
+  const stepDone={emoji:gi("done"), h:"Mark quarter "+n+" as sent",
+    sub:"So the reminder stops, and the next one starts.",
+    validate(){if(!w.sentOn){toast("Enter the date you sent it");Sfx.error();return false;}},
+    mount(host){
+      host.innerHTML='<label>Date sent</label><input type="date" id="mfOn" value="'+esc(w.sentOn)+'" max="'+esc(isoD(t))+'">'+
+        '<p class="prev">Only tick this once HMRC has it. Nothing is saved until you press the button.</p>';
+      host.querySelector("#mfOn").oninput=e=>{w.sentOn=e.target.value;};
+    }};
+
+  flowStart({
+    title:"MTD update · Q"+n+" "+ty,
+    steps:[stepCheck,stepFigures,stepExport,stepSend,stepDone],
+    doneLabel:"Mark as sent",
+    onSkip:()=>{flowClose();toast("Nothing was saved");},
+    onDone:async()=>{
+      await mtdMarkSent(ty,n,w.sentOn);
+      toast("Quarter "+n+" marked as sent");Sfx.pop();
+      go("tax",{seg:"mtd"});
+    }
+  });
 }
 
 /* ---- Tax > MTD ---- */
@@ -10588,7 +10866,7 @@ function drawPayments(host){
       '<div class="li-title">'+fmtD(r.due)+' '+chip+'</div>'+
       '<div class="li-sub">'+r.parts.map(p=>esc(taxPartLabel(p))+' · '+
         money(Math.abs(p.amount))).join('<br>')+'</div></div>'+
-      ('<div class="li-right"><b style="color:var(--'+(neg?'good':'brand-dark')+')">'+(neg?'+':'')+money(Math.abs(r.total))+'</b></div>')+
+      ('<div class="li-right"><b style="color:var(--'+(neg?'good':'brand-dark')+')">'+money(Math.abs(r.total))+'</b>'+(neg?'<div class="small muted">to you</div>':'')+'</div>')+
       '</div>';
   };
 
@@ -10888,66 +11166,124 @@ function poaClaimSheet(ty){
 }
 
 function drawMTD(host){
-  const ty=curTaxYear(), t=today();
-  const rows=mtdQuarters(ty).map(q=>{
-    const p=mtdPeriod(q);
-    const state=q.to<t?"done":(q.from<=t?"open":"ahead");
-    return '<tr class="qrow" data-q="'+q.n+'" style="cursor:pointer"><td><b>Q'+q.n+'</b><div class="small muted">'+q.label+'</div></td>'+
-      '<td class="num">'+gbp(Math.round(p.turnover+p.other))+'</td>'+
-      '<td class="num">'+gbp(Math.round(p.expTotal))+'</td>'+
-      '<td class="num"><b>'+gbp(Math.round(p.net))+'</b></td>'+
-      '<td>'+(state==="done"?'<span class="chip y">complete</span>':state==="open"?'<span class="chip f">in progress</span>':'<span class="chip na">ahead</span>')+'</td></tr>';}).join("");
+  const t=today(), cy=curTaxYear();
+  const years=[prevTY(cy),cy];
+  if(!mtdYearSel||years.indexOf(mtdYearSel)<0)mtdYearSel=mtdDefaultYear();
+  const ty=mtdYearSel;
+  const money=x=>gbp(Math.round(x));
+  const cfg=mtdCfgR(), v=mtdCheck(), start=mtdStartYear(), applies=mtdApplies(ty);
+
+  /* 1. Am I in it? Her answer if she has given one, the app's suggestion if not. */
+  const statusLine=cfg.from==="no"?'You said you are <b>not in Making Tax Digital yet</b>.'
+    :cfg.from?'You are in Making Tax Digital <b>from 6 April '+cfg.from.slice(0,4)+'</b> ('+esc(cfg.from)+').'
+    :v.kind==="in"?'Your records suggest you are in <b>from 6 April '+v.start.slice(0,4)+'</b>. Please confirm it.'
+    :v.kind==="likely"?'You look <b>on track to join from 6 April '+v.start.slice(0,4)+'</b>. Please check.'
+    :v.kind==="unknown"?'Your records don’t go back far enough to tell whether you are in.'
+    :'On your records you are <b>not in Making Tax Digital</b> yet.';
+  const statusCard='<div class="card" id="mtdStatus">'+cardHead("Am I in Making Tax Digital?","mtd-who")+
+    '<p class="small" style="margin:0">'+statusLine+'</p>'+
+    '<button class="btn '+(cfg.from?'ghost':'sec')+' sm mt" id="mtdCheckBtn">'+(cfg.from?'See the working or change it ›':'Work it out from my figures ›')+'</button></div>';
+
+  /* 2. The year being looked at. April to early May is when last year's fourth update is due,
+     so the screen opens on whichever year has an update outstanding. */
+  const yearSeg='<div class="seg" id="mtdYears" style="display:inline-flex;margin:0 0 12px">'+
+    years.map(y=>'<button data-y="'+y+'" class="'+(y===ty?"on":"")+'">'+y+'</button>').join("")+'</div>';
+
+  /* 3. The update to send next, in the two numbers HMRC actually asks for. */
+  const qs=mtdQuarters(ty);
+  const closed=qs.filter(q=>q.to<t);
+  const focus=closed.find(q=>!mtdSentOn(ty,q.n))||closed[closed.length-1]||null;
+  let sendCard='';
+  if(focus){
+    const ytd=mtdYTD(ty,focus.n), due=mtdDue(focus), sent=mtdSentOn(ty,focus.n);
+    const days=Math.round((due-t)/86400000);
+    sendCard='<div class="card" id="mtdSend">'+
+      '<h2 style="margin:0">'+(sent?'Quarter '+focus.n+' — sent':'Quarter '+focus.n+' update')+'</h2>'+
+      '<p class="small muted" style="margin:4px 0 10px">Covers <b>6 Apr '+ty.slice(0,4)+' – '+fmtD(focus.to)+'</b> — the year so far, which is what HMRC asks for.</p>'+
+      '<div class="setsum"><div><span>Income</span><b>'+money(ytd.income)+'</b></div>'+
+        '<div><span>Expenses</span><b>'+money(ytd.expenses)+'</b></div></div>'+
+      '<p class="small" style="margin:10px 0 0">'+(sent?'<span class="chip y">sent '+fmtDM(parseD(sent))+'</span>'
+        :days<0?'<span class="chip n">was due '+fmtD(due)+'</span>'
+        :'<span class="chip f">due '+fmtD(due)+'</span>')+
+        (applies?'':' <span class="muted">· '+(start?'MTD starts for you in '+esc(start):'only needed once you are in MTD')+' — a practice run is fine</span>')+'</p>'+
+      (sent?'':'<button class="btn sm mt" id="mtdGo" style="width:100%">Walk me through sending it ›</button>')+
+      '</div>';
+  }
+
+  /* 4. Every quarter: the year-to-date figures, when each is due, whether it has gone. */
+  const rows=qs.map(q=>{
+    const ytd=mtdYTD(ty,q.n), due=mtdDue(q), sent=mtdSentOn(ty,q.n);
+    const state=sent?'<span class="chip y">sent</span>'
+      :q.to>=t?(q.from<=t?'<span class="chip na">running</span>':'<span class="chip na">ahead</span>')
+      :due<t?'<span class="chip n">overdue</span>':'<span class="chip f">to send</span>';
+    return '<tr class="qrow" data-q="'+q.n+'" style="cursor:pointer"><td><b>Q'+q.n+'</b><div class="small muted">to '+fmtDM(q.to)+'</div></td>'+
+      '<td class="num">'+gbpSigned(ytd.income)+'</td>'+
+      '<td class="num">'+gbpSigned(ytd.expenses)+'</td>'+
+      '<td>'+state+'<div class="small muted">due '+fmtDM(due)+'</div></td></tr>';}).join("");
+  const table='<div class="card">'+cardHead("Quarterly updates · "+ty,"mtd-what")+
+    '<p class="small muted">Each update is the year <b>so far</b>, on the <b>'+esc(basisLabel().toLowerCase())+'</b>. Tap a quarter for the detail, or to mark it sent.</p>'+
+    '<div class="rawscroll"><table><thead><tr><th>Quarter</th><th class="num">Income to date</th><th class="num">Expenses to date</th><th>Status</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<p class="small muted" style="margin-top:8px">After the fourth update comes the <b>final declaration</b>, by 31 January '+(parseInt(ty)+2)+', which takes the place of the tax return. '+infoLink("mtd-what","What that is")+'</p>'+
+    '</div>';
+
   const boxes=mtdExpenseBoxes(tyBounds(ty).start,tyBounds(ty).end);
   const boxRows=Object.keys(boxes).sort((a,b)=>a-b).map(b=>
     '<tr class="boxrow" data-box="'+b+'" style="cursor:pointer"><td><b>Box '+b+'</b></td><td>'+esc(SA103[b]||"")+'</td><td class="num">'+gbp(Math.round(boxes[b]))+'</td></tr>').join("");
-  host.innerHTML='<div class="card">'+cardHead("Quarterly figures","mtd-what")+
-    '<p class="small muted">Making Tax Digital asks for a summary four times a year instead of one return at the end. These are your quarters for '+ty+', on the <b>'+esc(basisLabel().toLowerCase())+'</b>.</p>'+
-    '<div class="rawscroll"><table><thead><tr><th>Quarter</th><th class="num">Income</th><th class="num">Costs</th><th class="num">Net</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<p class="small muted center" style="margin-top:6px">Tap a quarter to see exactly what is in it.</p>'+
-    '</div>'+
-    /* The old version of this screen ended on "this app cannot file for you" -- true, and a dead
-       end. The sentence after it is the one that matters: you do not have to buy a whole
-       bookkeeping package to get these figures filed. See docs/tax-positioning-2026-09.md.
-       Note what this card is careful NOT to do. It describes the route and links to HMRC's own
-       list; it never names a product, never promises a free one exists for this reader, and
-       never rules on whether their particular setup satisfies the rules. That last one is a
-       question about their circumstances, which this app has said from the first screen it
-       does not know. */
+  host.innerHTML=statusCard+yearSeg+sendCard+table+
+    /* What this card is careful NOT to do: it describes the route and links to HMRC's own list;
+       it never names a product, never promises a free one exists for this reader, and never rules
+       on whether their particular setup satisfies the rules. See docs/tax-positioning-2026-09.md. */
     '<div class="card">'+cardHead("Filing these","mtd-route")+
     '<p class="small muted" style="margin:-2px 0 0">Three things have to happen. You have already done the first two.</p>'+
     '<div class="mtdstep on"><span class="mtdn">'+gi("done")+'</span><div><b>A digital record of the work</b>'+
-      '<div class="small muted">Every session and cost you have logged, dated and sorted into the right tax-return box. This is the part that takes all year, and it is behind you.</div></div></div>'+
-    '<div class="mtdstep on"><span class="mtdn">'+gi("done")+'</span><div><b>The quarter added up</b>'+
-      '<div class="small muted">The table above. Export it as a file and hand it on \u2014 a file, rather than figures copied off a screen, is what '+infoLink("mtd-route","keeps the chain digital")+'.</div>'+
+      '<div class="small muted">Every session and cost you have logged, dated and sorted into the right tax-return box.</div></div></div>'+
+    '<div class="mtdstep on"><span class="mtdn">'+gi("done")+'</span><div><b>The figures added up</b>'+
+      '<div class="small muted">Export them as a file and hand it on — a file is the '+infoLink("mtd-route","safest way")+' to move them.</div>'+
       '<div class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0 2px">'+
         '<button class="btn sec sm" id="mtdExpCsv" style="flex:1 1 140px">'+gi("table")+' Export .csv</button>'+
         '<button class="btn ghost sm" id="mtdExpJson" style="flex:1 1 140px">'+gi("export")+' Export .json</button></div>'+
-      '<div class="small muted">The <b>.csv</b> is the one to reach for: it opens in a spreadsheet and it is what bridging software reads. The .json carries the same figures for anything that prefers structured data. '+infoLink("mtd-exports","Which file for what")+'</div></div></div>'+
+      '<div class="small muted">Both cover '+esc(ty)+'. The <b>yearToDate</b> column is what you send. '+infoLink("mtd-exports","Which file for what")+'</div></div></div>'+
     '<div class="mtdstep todo"><span class="mtdn">'+gi("plane")+'</span><div><b>Somebody presses Submit</b>'+
-      '<div class="small muted"><b>GroundWork cannot do this part, and is not trying to.</b> A quarterly update has to go through software HMRC has recognised \u2014 your accountant\u2019s, or a tool from HMRC\u2019s own list that takes the figures from a spreadsheet. '+infoLink("mtd-route","How that works")+'</div>'+
-      '<div class="small" style="margin-top:6px"><a href="https://www.gov.uk/guidance/find-software-that-works-with-making-tax-digital-for-income-tax" target="_blank" rel="noopener">HMRC\u2019s list of software \u203a</a></div></div></div>'+
+      '<div class="small muted"><b>GroundWork cannot do this part.</b> An update has to go through software HMRC has recognised — your accountant’s, or a tool from HMRC’s own list that takes the figures from a spreadsheet. '+infoLink("mtd-route","How that works")+'</div>'+
+      '<div class="small" style="margin-top:6px"><a href="https://www.gov.uk/guidance/find-software-that-works-with-making-tax-digital-for-income-tax" target="_blank" rel="noopener">HMRC’s list of software ›</a></div></div></div>'+
     '</div>'+
     '<div class="card"><h2>'+ty+' by tax-return box</h2>'+
-    '<p class="small muted">Where each cost lands on the self-employment pages (SA103).</p>'+
+    '<p class="small muted">Where each cost lands on the self-employment pages (SA103). Only needed if your software or accountant asks for expenses box by box.</p>'+
     (boxRows?'<div class="rawscroll"><table><thead><tr><th>Box</th><th>What HMRC calls it</th><th class="num">'+ty+'</th></tr></thead><tbody>'+boxRows+'</tbody></table></div>'
-            :'<p class="muted small">No costs recorded for '+ty+' yet.</p>')+
-    '<p class="small muted mt">Whether MTD applies to you yet depends on your turnover. Under the threshold you carry on filing one return a year \u2014 these are still your year added up a quarter at a time. '+infoLink("mtd-what","The thresholds")+'</p></div>';
-  const expBtn=(sel,fmt)=>{const b=host.querySelector(sel);
-    if(b)b.onclick=()=>mtdExport(ty,fmt);};
+            :'<p class="muted small">No costs recorded for '+ty+' yet.</p>')+'</div>';
+  const expBtn=(sel,fmt)=>{const b=host.querySelector(sel);if(b)b.onclick=()=>mtdExport(ty,fmt);};
   expBtn("#mtdExpCsv","csv"); expBtn("#mtdExpJson","json");
   wireInfo(host);
-  host.querySelectorAll(".qrow").forEach(tr=>tr.onclick=()=>{
-    const q=mtdQuarters(ty).find(x=>x.n===+tr.dataset.q);
-    periodBreakdownSheet("Quarter "+q.n+" \u00b7 "+q.label,q.from,q.to,
-      '<p class="small muted">This is what would go on your quarterly update for '+esc(ty)+'.</p>');});
+  host.querySelector("#mtdCheckBtn").onclick=()=>mtdCheckSheet();
+  host.querySelectorAll("#mtdYears button").forEach(b=>b.onclick=()=>{mtdYearSel=b.dataset.y;Sfx.tick();go("tax",{keepScroll:true});});
+  const g=host.querySelector("#mtdGo"); if(g&&focus)g.onclick=()=>mtdSendFlow(ty,focus.n);
+  host.querySelectorAll(".qrow").forEach(tr=>tr.onclick=()=>mtdQuarterSheet(ty,+tr.dataset.q));
   host.querySelectorAll(".boxrow").forEach(tr=>tr.onclick=()=>{
     const bd=profitBreakdown(tyBounds(ty).start,tyBounds(ty).end);
     const bx=bd.costs.boxes.find(x=>x.box===+tr.dataset.box);
     const bodyEl=el('<div></div>');
-    bodyEl.innerHTML='<p class="small muted">Everything in <b>box '+tr.dataset.box+'</b> for '+esc(ty)+' \u2014 '+esc(SA103[tr.dataset.box]||"")+'.</p>'+
-      (bx?'<table>'+bx.items.map(i=>'<tr><td>'+esc(i.label)+(i.n>1?' <span class="muted small">\u00d7'+i.n+'</span>':'')+'</td><td class="num">'+gbp(Math.round(i.amt))+'</td></tr>').join("")+
+    bodyEl.innerHTML='<p class="small muted">Everything in <b>box '+tr.dataset.box+'</b> for '+esc(ty)+' — '+esc(SA103[tr.dataset.box]||"")+'.</p>'+
+      (bx?'<table>'+bx.items.map(i=>'<tr><td>'+esc(i.label)+(i.n>1?' <span class="muted small">×'+i.n+'</span>':'')+'</td><td class="num">'+gbp(Math.round(i.amt))+'</td></tr>').join("")+
         '<tr><td><b>Total</b></td><td class="num"><b>'+gbp(Math.round(bx.total))+'</b></td></tr></table>':'<p class="muted small">Nothing in this box.</p>');
     openSheet("Box "+tr.dataset.box,bodyEl);});
+}
+/* One quarter: what to send (year to date), the quarter on its own, and the sent tick. */
+function mtdQuarterSheet(ty,n){
+  const q=mtdQuarters(ty).find(x=>x.n===n), t=today(), money=x=>gbp(Math.round(x));
+  const ytd=mtdYTD(ty,n), p=mtdPeriod(q), due=mtdDue(q), sent=mtdSentOn(ty,n);
+  const head='<div class="setsum"><div><span>Send: income, 6 Apr – '+fmtDM(q.to)+'</span><b>'+money(ytd.income)+'</b></div>'+
+      '<div><span>Send: expenses, 6 Apr – '+fmtDM(q.to)+'</span><b>'+money(ytd.expenses)+'</b></div></div>'+
+    '<p class="small muted">Quarter '+n+' on its own ('+q.label+'): income '+money(p.turnover+p.other)+', expenses '+money(p.expTotal)+'. Due by <b>'+fmtD(due)+'</b>.</p>'+
+    (q.to<t?'<div class="row" style="gap:8px;margin:6px 0 4px;flex-wrap:wrap">'+
+      (sent?'<span class="chip y" style="align-self:center">sent '+fmtD(parseD(sent))+'</span><button class="btn ghost sm" id="mqUnsent">Not sent after all</button>'
+           :'<button class="btn sm" id="mqFlow">Walk me through it ›</button><button class="btn ghost sm" id="mqSent">Already sent — mark it</button>')+'</div>'
+      :'<p class="small muted">This quarter is still running, so there is nothing to send yet.</p>')+
+    '<div class="grp-h" style="margin-top:14px">Year to date in detail</div>';
+  const body=periodBreakdownSheet("Q"+n+" · "+ty,tyBounds(ty).start,q.to,head);
+  const on=(sel,fn)=>{const b=body&&body.querySelector(sel);if(b)b.onclick=fn;};
+  on("#mqFlow",()=>{closeSheet();mtdSendFlow(ty,n);});
+  on("#mqSent",async()=>{await mtdMarkSent(ty,n,isoD(t));closeSheet();toast("Marked as sent");go("tax",{keepScroll:true});});
+  on("#mqUnsent",async()=>{await mtdMarkSent(ty,n,null);closeSheet();toast("Marked as not sent");go("tax",{keepScroll:true});});
 }
 
 /* ---- Tax > Allowances ----
@@ -12993,6 +13329,10 @@ function attentionItems(){
     if(cp.ready&&cp.recent===0)items.push({cls:"acc",e:gi("cpd"),msg:"<b>No CPD in the last 90 days</b>",
       sub:cp.total+" of "+cp.target+" hrs in the last year",btn:"Log CPD",act:()=>cpdForm(null)});
   }
+  if(feat("tax")){const mo=mtdOutstanding().find(o=>(o.due-t)/86400000<=7);
+    if(mo)items.push({cls:mo.due<t?"bad":"warn",e:gi("tax"),
+      msg:"<b>MTD update "+(mo.due<t?"was due ":"due ")+fmtDM(mo.due)+"</b> \u00b7 quarter "+mo.q.n,
+      sub:"income and expenses to "+fmtDM(mo.q.to),btn:"Send it",act:()=>mtdSendFlow(mo.ty,mo.q.n)});}
   const pti=ptAttentionItem(); if(pti)items.push(pti);
   const bi=backupDueInfo();
   if(bi.due)items.push({cls:"brand",e:gi("backup"),msg:"<b>Back up your data</b>"+(bi.acts?" · "+bi.acts+" change"+(bi.acts===1?"":"s")+" unsaved":""),
@@ -15978,7 +16318,8 @@ const APP_JOBS=[
     ["Log sessions with your own therapist",()=>ptForm(null),()=>feat("mytherapy")]]],
   ["Every few months",[
     ["Read Business analytics",()=>go("practice",{seg:"trends"}),()=>feat("trends")],
-    ["Glance at Tax › Now",()=>go("tax",{seg:"now"}),()=>feat("tax")]]],
+    ["Glance at Tax › Now",()=>go("tax",{seg:"now"}),()=>feat("tax")],
+    ["Send your MTD quarterly update (7 Aug, 7 Nov, 7 Feb, 7 May)",()=>go("tax",{seg:"mtd"}),()=>feat("tax")&&!!mtdStartYear()]]],
   ["Once a year",[
     ["Tax › Now raises filing, payments and the new tax year when they are due",()=>go("tax",{seg:"now"}),()=>feat("tax")],
     ["Review records retention",()=>go("settings",{openGroup:"records"})]]]

@@ -30,7 +30,8 @@
     "open": "cap open ios",
     "release": "node scripts/release-ios.mjs",
     "check:drift": "node scripts/check-drift.mjs",
-    "check:schedules": "node scripts/check-schedule-parity.mjs"
+    "check:schedules": "node scripts/check-schedule-parity.mjs",
+    "test:mtd": "node scripts/check-mtd.mjs"
   },
   "groundwork": {
     "ipad": true,
