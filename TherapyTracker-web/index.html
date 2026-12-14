@@ -1055,6 +1055,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0
 .acard .am{flex:1;min-width:0;font-size:var(--t-s);line-height:1.35}
 .acard .am b{color:var(--brand-dark)}
 .acard .am .sub{font-size:var(--t-sm);color:var(--muted)}
+.ptopt{display:flex;gap:8px;align-items:flex-start;font-size:var(--t-base);margin-top:8px;font-weight:500}
 .acard.gone{opacity:0;transform:translateX(30px)}
 .allclear{text-align:center;padding:14px 8px;color:var(--good);font-weight:600;font-size:var(--t-base)}
 .allclear .ace{font-size:30px;display:block;margin-bottom:3px}
@@ -8864,6 +8865,22 @@ function poaTowards(ty){
   const pl=taxLiability(prev);
   return {each:pl.poa>=POA_THRESHOLD?pl.poa/2:0,src:pl.src,prev,base:pl.poa};
 }
+/* ===== What was ACTUALLY paid on account (Dec 2026) =====
+   The instalments towards a year are due 31 January and 31 July after it starts. When a payment
+   is recorded against one of those dates with the instalment's own amount (`poa` on the taxPaid
+   record - the sheet asks for it), that amount is what was paid towards the year, and the
+   January balancing payment is the bill LESS what was really paid, not less what the app expected
+   back when the instalments were set. A July record carries only the second instalment, so its
+   `amount` is the instalment. Anything else - no record, a January total with no split - falls
+   back to the expected instalment, which is exactly what the schedule did before. */
+function poaDueISO(ty,n){const sy=parseInt(ty.slice(0,4));return isoD(n===1?new Date(sy+1,0,31):new Date(sy+1,6,31));}
+function poaPaidActual(ty,n){
+  const r=taxPaidMap()[poaDueISO(ty,n)];
+  if(!r||r.unpaid)return null;
+  const poa=numOrNull(r.poa); if(poa!=null)return Math.max(0,poa);
+  if(n===2){const a=numOrNull(r.amount);if(a!=null)return Math.max(0,a);}
+  return null;
+}
 function taxSchedule(ty){
   const sy=parseInt(ty.slice(0,4));
   const L=taxLiability(ty);
@@ -8873,8 +8890,11 @@ function taxSchedule(ty){
   const poaIn=poaTowards(ty);          /* already paid, or due, towards THIS year */
   const poaOut=poaTowards(nextTY(ty)); /* what THIS year's liability sets going forward */
   const poaPrev=poaIn.each;
-  const balancing=L.total-poaPrev*2;
-  return {ty,calc,liability:L,prev,prevCalc,poaPrev,poaIn,poaOut,
+  /* each instalment counts at what was actually paid where that is recorded */
+  const paid1=poaPaidActual(ty,1), paid2=poaPaidActual(ty,2);
+  const in1=paid1!=null?paid1:poaPrev, in2=paid2!=null?paid2:poaPrev;
+  const balancing=L.total-in1-in2;
+  return {ty,calc,liability:L,prev,prevCalc,poaPrev,poaIn,poaOut,poaPaid:{p1:paid1,p2:paid2},poaInTotal:in1+in2,
     jan:{date:new Date(sy+2,0,31),balancing,poa:poaOut.each,total:balancing+poaOut.each},
     jul:{date:new Date(sy+2,6,31),poa:poaOut.each,total:poaOut.each},
     firstYear:poaPrev===0&&poaOut.each>0};
@@ -8903,9 +8923,12 @@ function taxTimeline(){
     const sc=taxSchedule(ty);
     if(Math.round(sc.jan.balancing)!==0)
       add(sc.jan.date,{kind:"balancing",ty,amount:sc.jan.balancing,src:sc.liability.src});
-    if(sc.poaOut.each>0){
-      add(sc.jan.date,{kind:"poa1",ty:nextTY(ty),from:ty,amount:sc.poaOut.each,src:sc.poaOut.src});
-      add(sc.jul.date,{kind:"poa2",ty:nextTY(ty),from:ty,amount:sc.poaOut.each,src:sc.poaOut.src});}
+    /* an instalment that was paid shows what was paid; one still to come shows what is due */
+    const nt=nextTY(ty), a1=poaPaidActual(nt,1), a2=poaPaidActual(nt,2);
+    if(sc.poaOut.each>0||a1!=null)
+      add(sc.jan.date,{kind:"poa1",ty:nt,from:ty,amount:a1!=null?a1:sc.poaOut.each,src:a1!=null?"paid":sc.poaOut.src,due:sc.poaOut.each});
+    if(sc.poaOut.each>0||a2!=null)
+      add(sc.jul.date,{kind:"poa2",ty:nt,from:ty,amount:a2!=null?a2:sc.poaOut.each,src:a2!=null?"paid":sc.poaOut.src,due:sc.poaOut.each});
   });
   const paid=taxPaidMap(), t=today();
   return Object.keys(rows).sort().map(k=>{const r=rows[k];
@@ -8974,7 +8997,11 @@ function taxPot(){
   let committed=0; const committedRows=[];
   line.forEach(r=>{if(r.outstanding<=0)return;
     r.parts.forEach(p=>{if(p.ty<ty&&p.amount>0){committed+=p.amount;if(committedRows.indexOf(r)<0)committedRows.push(r);}});});
-  const floor=Math.max(0,earned+committed);
+  /* Instalments already PAID towards the year now running have left the account: they are part
+     of the tax on `earned`, settled early, and keeping them back a second time overstates the pot. */
+  const paidOnAccount=[1,2].reduce((a,n)=>{const r=taxPaidMap()[poaDueISO(ty,n)];
+    if(!r||r.unpaid)return a;const v=poaPaidActual(ty,n);return a+(v!=null?v:poaTowards(ty).each);},0);
+  const floor=Math.max(0,earned-paidOnAccount)+Math.max(0,committed);
   const buffer=floor*cfg.bufferPct/100;
   const target=floor+buffer;
   const next=line.find(r=>r.outstanding>0)||null;
@@ -8982,7 +9009,7 @@ function taxPot(){
      to and including it, whichever tax year each of them belongs to. */
   const byNext=next?line.filter(r=>r.outstanding>0&&r.due<=next.due).reduce((a,r)=>a+r.outstanding,0):0;
   const bal=cfg.balance;
-  return {ty,status:tx.status,earned,projected,projNet,projInc,rate,cfg,
+  return {ty,status:tx.status,earned,projected,projNet,projInc,rate,cfg,paidOnAccount,
     committed,committedRows,floor,buffer,target,next,byNext,
     balance:bal,
     over:bal==null?null:bal-target,          /* + comfortably covered, - short of the target */
@@ -10590,6 +10617,7 @@ function drawPayments(host){
     '</div>'+
     '<div class="acc-work" style="margin-top:12px">'+
       '<div>Tax on what you’ve earned so far in '+esc(pot.ty)+' - <b>'+money(pot.earned)+'</b></div>'+
+      (pot.paidOnAccount>0?'<div>Already paid on account towards '+esc(pot.ty)+' - <b>−'+money(Math.min(pot.paidOnAccount,pot.earned))+'</b></div>':'')+
       (pot.committed>0?'<div>Still owed on earlier tax years - <b>'+money(pot.committed)+'</b></div>':'')+
       '<div>Your buffer at '+cfg.bufferPct+'% - <b>'+money(pot.buffer)+'</b></div>'+
       '<div style="border-top:1px solid var(--line);margin-top:5px;padding-top:5px"><b>Target today - '+money(pot.target)+'</b></div>'+
@@ -10675,8 +10703,10 @@ function poaDriftNote(ty){
   return {diff,set,exp,over:diff<0,claimable:diff<0&&p.src!=="claim"};
 }
 /* One due date, everything behind it, and the one action that belongs to it: ticking it off. */
-function taxDueSheet(iso){
+function taxDueSheet(iso,opts){
+  opts=opts||{};
   const row=taxTimeline().find(r=>r.iso===iso); if(!row)return;
+  const editing=row.state!=="paid"||!!opts.edit;
   const body=el('<div></div>'), t=today();
   const money=x=>gbp(Math.round(x));
   const days=Math.round((row.due-t)/86400000);
@@ -10692,14 +10722,26 @@ function taxDueSheet(iso){
       trow('<b>Total</b>','<b>'+money(row.total)+'</b>',true)+'</table>'+
     (row.parts.length>1?'<p class="small muted">Two different tax years, one payment. That is normal, and it is why January is the month that catches people out. '+infoLink("balancing","How this works")+'</p>':'')+
     (poaPart?'<p class="small muted">The instalment'+(row.parts.length>1?'':'')+' was set by '+esc(poaPart.from||prevTY(poaPart.ty))+'’s bill, not by how '+esc(poaPart.ty)+' is actually going. '+infoLink("sa303","You can ask to reduce it")+'</p>':'')+
-    '<div class="grp-h" style="margin-top:16px">Tick it off</div>'+
-    (row.state==="paid"
-      ? '<p class="small muted">Marked as paid. This is a record for you - it never changes a tax figure.</p>'+
-        '<button class="btn ghost full" id="tdUn">Not paid after all</button>'
-      : '<label>Date paid</label><input type="date" id="tdDate" value="'+esc(isoD(row.due>t?t:row.due))+'">'+
-        '<label>Amount actually paid</label><input type="number" step="0.01" id="tdAmt" value="'+esc(Math.round(row.total*100)/100)+'">'+
-        '<p class="prev">Enter what really left the account if it differs - the figure above is what the app expected.</p>'+
-        '<button class="btn full mt" id="tdPaid">Mark as paid</button>'+
+    '<div class="grp-h" style="margin-top:16px">'+(editing&&row.state==="paid"?"Change what was paid":"Tick it off")+'</div>'+
+    (!editing
+      ? '<p class="small muted">Marked as paid.'+(poaPart?' What you paid on account is what your next January balancing payment is worked out from.':'')+'</p>'+
+        (poaPart?'<button class="btn sec full" id="tdEdit">Change what was paid</button>':'')+
+        '<button class="btn ghost full mt" id="tdUn">Not paid after all</button>'
+      : '<label>Date paid</label><input type="date" id="tdDate" value="'+esc((row.paid&&row.paid.date)||isoD(row.due>t?t:row.due))+'">'+
+        /* A date that carries a payment on account asks for each part on its own line: the
+           instalment is the figure the next balancing payment is worked out from, and a single
+           total cannot say how much of it was the instalment. */
+        (poaPart
+          ? row.parts.map((pp,i)=>'<label>'+esc(taxPartLabel(pp))+'</label>'+
+              '<input type="number" step="0.01" min="0" class="tdPart" data-k="'+pp.kind+'" value="'+esc(Math.round(pp.amount*100)/100)+'">').join("")+
+            '<p class="prev" id="tdTot"></p>'+
+            '<div id="tdLess" class="vmsg warn" style="display:none;margin-top:10px">'+
+              '<div id="tdLessMsg"></div>'+
+              '<label class="ptopt"><input type="radio" name="tdWhy" value="claim" checked> I reduced my payments on account - the other instalment is lower too</label>'+
+              '<label class="ptopt"><input type="radio" name="tdWhy" value="once"> I just paid less this time - the shortfall is still owed, so it is added to the balancing payment</label></div>'
+          : '<label>Amount actually paid</label><input type="number" step="0.01" id="tdAmt" value="'+esc(Math.round(((row.paid&&row.paid.amount!=null)?row.paid.amount:row.total)*100)/100)+'">'+
+            '<p class="prev">Enter what really left the account if it differs - the figure above is what the app expected.</p>')+
+        '<button class="btn full mt" id="tdPaid">'+(row.state==="paid"?"Save":"Mark as paid")+'</button>'+
         (row.state==="unknown"
           ? '<button class="btn sec full mt" id="tdOwed">No - this is still owed</button>'+
             '<p class="prev">Counts it back into your tax pot and puts it at the top of the list.</p>'
@@ -10711,13 +10753,44 @@ function taxDueSheet(iso){
       '<button class="btn sec full mt" data-ysheet="'+esc(y)+'">How '+esc(y)+'’s tax was worked out</button>').join("");
   wireInfo(body);
   body.querySelectorAll("[data-ysheet]").forEach(b=>b.onclick=()=>{closeSheet();taxDetailsSheet(b.dataset.ysheet);});
+  /* the instalment as it was DUE - poaTowards, i.e. HMRC's figure or a claim already recorded */
+  const poaDue=poaPart?poaTowards(poaPart.ty).each:0;
+  const partVal=k=>{const i=body.querySelector('.tdPart[data-k="'+k+'"]');const v=i?+i.value:NaN;return isNaN(v)?0:v;};
+  const less=()=>poaPart?Math.round((poaDue-partVal(poaPart.kind))*100)/100:0;
+  const sync=()=>{
+    if(!poaPart||!editing)return;   /* a paid date not being edited has no fields */
+    const tot=row.parts.reduce((a,pp)=>a+partVal(pp.kind),0);
+    body.querySelector("#tdTot").textContent="Total paid on "+fmtD(row.due)+": "+gbp(tot)+
+      (row.parts.length>1?" - the two parts of one payment.":"");
+    const l=less(), box=body.querySelector("#tdLess");
+    box.style.display=(l>=1)?"":"none";
+    if(l>=1)body.querySelector("#tdLessMsg").innerHTML='That instalment is <b>'+gbp(l)+'</b> less than the '+gbp(poaDue)+' that was due. Which is it?';
+  };
+  body.querySelectorAll(".tdPart").forEach(i=>i.oninput=sync);
+  sync();
+  const tdEdit=body.querySelector("#tdEdit");
+  if(tdEdit)tdEdit.onclick=()=>taxDueSheet(iso,{edit:true});
   const mk=body.querySelector("#tdPaid");
   if(mk)mk.onclick=async()=>{
     const d=body.querySelector("#tdDate").value||isoD(t);
-    const a=+body.querySelector("#tdAmt").value;
-    taxPaidMap()[iso]={date:d,amount:isNaN(a)?null:a};
-    await commit("Tax payment recorded for "+fmtD(row.due));
-    closeSheet();toast("Marked as paid");Sfx.complete();go("tax",{keepScroll:true});};
+    let rec;
+    if(poaPart){
+      const pv=partVal(poaPart.kind), tot=row.parts.reduce((a,pp)=>a+partVal(pp.kind),0);
+      rec={date:d,amount:Math.round(tot*100)/100,poa:Math.round(pv*100)/100};
+      /* A reduction claim (SA303) lowers BOTH instalments, so recording one here is what stops the
+         other being expected at the old size. "Just this once" records nothing more: the shortfall
+         is still owed and lands in the January balancing payment. */
+      const why=(body.querySelector('input[name="tdWhy"]:checked')||{}).value;
+      if(less()>=1&&why==="claim"){const yr=taxYearRecW(poaPart.ty);
+        yr.poaClaim=rec.poa;yr.poaClaimAt=isoD(t);
+        if(!yr.poaClaimWhy)yr.poaClaimWhy="Reduced - recorded when the payment was ticked off";}
+    }else{
+      const a=+body.querySelector("#tdAmt").value;
+      rec={date:d,amount:isNaN(a)?null:a};
+    }
+    taxPaidMap()[iso]=rec;
+    await commit("Tax payment recorded for "+fmtD(row.due)+(poaPart?" (on account "+gbp(rec.poa)+")":""));
+    closeSheet();toast(row.state==="paid"?"Saved":"Marked as paid");Sfx.complete();go("tax",{keepScroll:true});};
   const un=body.querySelector("#tdUn");
   if(un)un.onclick=async()=>{delete taxPaidMap()[iso];
     await commit("Tax payment un-ticked for "+fmtD(row.due));
