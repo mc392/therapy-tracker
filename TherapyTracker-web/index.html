@@ -4519,6 +4519,124 @@ function reportDrawEdit(host){
 }
 
 /* ============ Session validation (shared by the form + the data-health sweep) ============ */
+/* ============ Session numbers: find and tidy duplicates, gaps and blanks (Dec 2026) ============
+   validateSession() stops a NEW duplicate being saved, but nothing looked back over what is already
+   there - and an import, or one slip in the form, leaves a client with two #5s that then block
+   either session from being saved again. This finds those and proposes one fix per client.
+
+   THE RULE IS "NUMBERED IN DATE ORDER, ONE APART", anchored on the earliest numbered session. That
+   single rule gives the answer a person would expect in each case:
+   - a duplicate: the LATER-dated of the two moves up by one, and every session after it with it;
+   - a gap: the sessions after it move down to close it;
+   - a blank: it takes its place in the sequence;
+   - numbers that run backwards: they follow the dates.
+   The anchor is the earliest numbered session's own number less its position, so a client whose
+   logging starts at #12 (earlier sessions were before this app) keeps starting at #12.
+
+   IT ONLY EVER PROPOSES. Nothing is renumbered until the reader ticks a client and confirms, all of
+   it is one commit (one Undo), and "leave it" is a real answer: a gap can be a session that was
+   never logged rather than a numbering slip, and only she knows which. A client she leaves is
+   remembered by the exact problems that were found (`settings.numTidyIgnore`), so it stays quiet
+   until something new goes wrong for that client - then it asks again. */
+function sessNumOf(s){const v=String(s&&s.num!=null?s.num:"").trim();
+  if(v==="")return null;const n=+v;return isFinite(n)&&n>0?Math.round(n):null;}
+function numTidyPlan(key){
+  const rs=S.sessions.filter(s=>(s.client||"").toLowerCase()===key&&s.date&&parseD(s.date))
+    .sort((a,b)=>(a.date<b.date?-1:a.date>b.date?1:0)||
+      ((a.time||"")<(b.time||"")?-1:(a.time||"")>(b.time||"")?1:0)||
+      ((sessNumOf(a)||0)-(sessNumOf(b)||0))||String(a._id).localeCompare(String(b._id)));
+  const first=rs.findIndex(s=>sessNumOf(s)!=null);
+  if(first<0)return null;                     /* nothing numbered at all - not ours to start */
+  const start=Math.max(1,sessNumOf(rs[first])-first);
+  const changes=[];
+  rs.forEach((s,i)=>{const had=sessNumOf(s),want=start+i;if(had!==want)changes.push({s,from:had,to:want});});
+  if(!changes.length)return null;
+  /* What is actually wrong, in words, for the sheet. */
+  const issues=[];const byNum={};
+  rs.forEach(s=>{const n=sessNumOf(s);if(n!=null)(byNum[n]=byNum[n]||[]).push(s);});
+  Object.keys(byNum).map(Number).sort((a,b)=>a-b).forEach(n=>{
+    if(byNum[n].length>1)issues.push({k:"dup",n,list:byNum[n]});});
+  const nums=Object.keys(byNum).map(Number).sort((a,b)=>a-b);
+  for(let i=1;i<nums.length;i++)for(let n=nums[i-1]+1;n<nums[i];n++)issues.push({k:"gap",n});
+  const blanks=rs.filter(s=>sessNumOf(s)==null);
+  if(blanks.length)issues.push({k:"blank",list:blanks});
+  let prev=null;
+  for(const s of rs){const n=sessNumOf(s);if(n==null)continue;
+    if(prev&&n<sessNumOf(prev)){issues.push({k:"order",a:prev,b:s});break;}prev=s;}
+  const code=(rs[0]&&rs[0].client)||key;
+  /* "Leave it" is remembered against the PROBLEMS, not the proposed change: a gap left on purpose
+     must not come back every time a new session is added after it and shifts the proposal. */
+  const sig=issues.map(i=>i.k==="dup"?"d"+i.n+":"+i.list.map(s=>s._id).join("+")
+    :i.k==="gap"?"g"+i.n:i.k==="blank"?"b"+i.list.map(s=>s._id).join("+"):"o"+i.a._id+"<"+i.b._id).join(",");
+  /* A gap on its own is the one case that is as likely to be a missing session as a slip, so it
+     is offered but not pre-ticked. */
+  const onlyGaps=issues.length>0&&issues.every(i=>i.k==="gap");
+  return {key,code,changes,issues,sig,onlyGaps};
+}
+function numTidyPlans(opts){
+  const all=!!(opts&&opts.all), ign=settings().numTidyIgnore||{};
+  const keys=[...new Set(S.sessions.map(s=>(s.client||"").toLowerCase()).filter(Boolean))].sort();
+  return keys.map(numTidyPlan).filter(p=>p&&(all||ign[p.key]!==p.sig));
+}
+function numTidyIssueHTML(i){
+  const at=s=>fmtD(s.date);
+  if(i.k==="dup"){
+    const sameDay=i.list.every(s=>s.date===i.list[0].date);
+    return '<b>#'+i.n+'</b> is used '+(i.list.length===2?"twice":i.list.length+" times")+' - '+i.list.map(at).join(", ")+
+      (sameDay?'. <i>Same day: if this is one session entered twice, delete the extra one instead.</i>':'');}
+  if(i.k==="gap")return '<b>#'+i.n+'</b> is missing - renumber, or add the session if one was never logged';
+  if(i.k==="blank")return plural(i.list.length,"session")+' with no number ('+i.list.slice(0,3).map(at).join(", ")+(i.list.length>3?"…":"")+')';
+  if(i.k==="order")return 'Numbers run backwards - #'+sessNumOf(i.a)+' on '+at(i.a)+' comes before #'+sessNumOf(i.b)+' on '+at(i.b);
+  return "";
+}
+function numTidySheet(onlyKey){
+  let plans=numTidyPlans({all:!!onlyKey});
+  if(onlyKey)plans=plans.filter(p=>p.key===String(onlyKey).toLowerCase());
+  if(!plans.length){toast("Session numbers all look right");return;}
+  const tick={};plans.forEach(p=>tick[p.key]=!p.onlyGaps);
+  const body=el('<div></div>');
+  const draw=()=>{
+    const SHOW=6;
+    body.innerHTML='<p class="small muted">Each client’s sessions should be numbered in date order, one apart. '+
+      'Where two share a number, the <b>later</b> one moves up and every session after it moves with it. '+
+      'Nothing changes until you press the button, and one Undo puts it all back.</p>'+
+      plans.map(p=>'<div class="card" style="padding:12px 14px;margin-top:10px" data-k="'+esc(p.key)+'">'+
+        '<label class="colchk" style="font-weight:700"><input type="checkbox" data-tick="'+esc(p.key)+'"'+(tick[p.key]?" checked":"")+'> '+esc(p.code)+
+          ' <span class="small muted" style="font-weight:400">· renumber '+plural(p.changes.length,"session")+'</span></label>'+
+        p.issues.map(i=>'<div class="small" style="margin:6px 0 0">'+gi("warning")+' '+numTidyIssueHTML(i)+'</div>').join("")+
+        '<div class="acc-work" style="margin-top:8px">'+
+          p.changes.slice(0,SHOW).map(c=>'<div>'+fmtD(c.s.date)+(c.s.time?' '+esc(c.s.time):'')+' · '+
+            (c.from==null?'<i>no number</i>':'#'+c.from)+' → <b>#'+c.to+'</b></div>').join("")+
+          (p.changes.length>SHOW?'<div class="muted">…and '+(p.changes.length-SHOW)+' more after it</div>':'')+
+        '</div>'+
+        '<div class="small" style="margin-top:8px"><span class="taxlink" data-leave="'+esc(p.key)+'">Leave '+esc(p.code)+' as it is ›</span></div>'+
+      '</div>').join("")+
+      '<button class="btn full mt" id="ntGo">Renumber ticked clients</button>'+
+      '<p class="prev">If you refer to session numbers anywhere else - notes, invoices already sent - check those match afterwards.</p>';
+    body.querySelectorAll("[data-tick]").forEach(cb=>cb.onchange=()=>{tick[cb.dataset.tick]=cb.checked;});
+    body.querySelectorAll("[data-leave]").forEach(a=>a.onclick=async()=>{
+      const p=plans.find(x=>x.key===a.dataset.leave);if(!p)return;
+      const sg=settings();sg.numTidyIgnore=sg.numTidyIgnore||{};sg.numTidyIgnore[p.key]=p.sig;
+      await commit("Left session numbers as they are: "+p.code);
+      plans=plans.filter(x=>x!==p);
+      if(!plans.length){closeSheet();toast("Left as it is");go(curTab(),{keepScroll:true});return;}
+      draw();});
+    body.querySelector("#ntGo").onclick=async()=>{
+      const go2=plans.filter(p=>tick[p.key]);
+      if(!go2.length){toast("Tick a client first");Sfx.error();return;}
+      let n=0;
+      go2.forEach(p=>p.changes.forEach(c=>{const s=S.sessions.find(x=>x._id===c.s._id);
+        if(s){s.num=c.to;n++;}}));
+      const sg=settings();if(sg.numTidyIgnore)go2.forEach(p=>{delete sg.numTidyIgnore[p.key];});
+      await commit("Renumbered "+plural(n,"session")+" for "+go2.map(p=>p.code).join(", "));
+      closeSheet();toast("Renumbered "+plural(n,"session"));Sfx.complete();
+      go(curTab(),{keepScroll:true});
+    };
+  };
+  draw();
+  openSheet("Tidy session numbers",body);
+}
+
 function validateSession(m){
   const errors=[],warnings=[];
   const id=m._id;
@@ -11415,13 +11533,16 @@ VIEWS.settings=function(){
         items.push({id:s._id,sev:"err",msg:e.msg});});
       vr.warnings.forEach(w=>items.push({id:s._id,sev:"warn",msg:w.msg}));});
     practiceChecks().forEach(i=>items.push(i));
+    const ntp=numTidyPlans({all:true});
     const scanned='Scanned '+S.sessions.length+' sessions, '+S.clients.length+' clients, '+S.rooms.length+' rooms, '+(S.supervision||[]).length+' supervision entries.';
-    if(!items.length){out.innerHTML='<div class="vmsg ok" style="margin-top:10px">✓ All good - no issues found. '+scanned+'</div>';Sfx.complete();return;}
+    if(!items.length&&!ntp.length){out.innerHTML='<div class="vmsg ok" style="margin-top:10px">✓ All good - no issues found. '+scanned+'</div>';Sfx.complete();return;}
     items.sort((a,b)=>(a.sev==="err"?0:1)-(b.sev==="err"?0:1));
     const nE=items.filter(i=>i.sev==="err").length,nW=items.length-nE;
-    out.innerHTML='<p class="small muted" style="margin:10px 0 4px">'+nE+' error'+(nE===1?'':'s')+' · '+nW+' warning'+(nW===1?'':'s')+' - tap a session row to open and fix. '+scanned+'</p>'+
+    out.innerHTML=(ntp.length?'<div class="vmsg warn" style="margin-top:10px">'+gi("list")+' Session numbers need tidying for '+plural(ntp.length,"client")+'. <span class="taxlink" id="dhNumTidy">Review the suggested fix ›</span></div>':'')+
+      '<p class="small muted" style="margin:10px 0 4px">'+nE+' error'+(nE===1?'':'s')+' · '+nW+' warning'+(nW===1?'':'s')+' - tap a session row to open and fix. '+scanned+'</p>'+
       '<div class="card" style="padding:4px 12px">'+items.map(i=>'<div class="list-item"'+(i.id?' data-id="'+esc(i.id)+'"':'')+'><div class="li-main"><div class="li-title" style="font-size:13px;font-weight:600;color:'+(i.sev==="err"?'var(--bad)':'var(--warn)')+'">'+(i.sev==="err"?'⛔ ':'⚠️ ')+i.msg+'</div></div></div>').join("")+'</div>';
     out.querySelectorAll(".list-item[data-id]").forEach(li=>li.onclick=()=>{const ss=S.sessions.find(x=>x._id===li.dataset.id);if(ss)sessionForm(ss);});
+    const dnt=out.querySelector("#dhNumTidy");if(dnt)dnt.onclick=()=>numTidySheet();
     Sfx.error();
   };
   wireTaxRegion(v);
@@ -11896,7 +12017,12 @@ function sessionForm(s,o){
   let dirty=false;       // something has been typed since this form was opened
   /* msg strings come pre-escaped from validateSession, so inject raw */
   function renderValidation(errors,warnings){const vb=body.querySelector("#vbanner");if(!vb)return;
-    vb.innerHTML=(errors||[]).map(e=>'<div class="vmsg err">'+gi("blocked")+' '+e.msg+'</div>').join("")+(warnings||[]).map(w=>'<div class="vmsg warn">'+gi("warning")+' '+w.msg+'</div>').join("");}
+    vb.innerHTML=(errors||[]).map(e=>'<div class="vmsg err">'+gi("blocked")+' '+e.msg+
+      /* An existing duplicate blocks saving either session, so offer the way out right here. */
+      (e.code==="dupnum"&&!isNew?' <span class="taxlink" id="f_numTidy">Tidy '+esc(m.client)+'’s numbers ›</span>':'')+'</div>').join("")+(warnings||[]).map(w=>'<div class="vmsg warn">'+gi("warning")+' '+w.msg+'</div>').join("");
+    const nt=vb.querySelector("#f_numTidy");
+    if(nt)nt.onclick=()=>{if(dirty&&!confirm("Leave this session without saving your changes?"))return;
+      const k=(m.client||"").toLowerCase();closeSheet();numTidySheet(k);};}
   function resetWarn(){const vb=body.querySelector("#vbanner");if(vb&&vb.innerHTML)vb.innerHTML="";if(pendingWarn){pendingWarn=false;const sb=body.querySelector("#save");if(sb)sb.textContent="Save session";}}
   const draw=()=>{
     const d=derive(m);
@@ -12558,6 +12684,13 @@ function attentionItems(){
   if(rd.length){const amt=rd.reduce((a,x)=>a+(x.d.roomRate||0),0);
     items.push({cls:"warn",e:gi("rooms"),msg:"<b>Room fees due</b> · "+gbp(amt)+" across "+rd.length+" session"+(rd.length===1?"":"s"),
       sub:"tap to tick them off",btn:"Settle",act:()=>goRoomCosts()});}
+  /* Duplicate, missing or backwards session numbers - raised here so nobody has to know the
+     tidy-up exists. Typically after a spreadsheet import or a slip in the form. */
+  const nt=numTidyPlans();
+  if(nt.length){const dups=nt.filter(p=>p.issues.some(i=>i.k==="dup")).length;
+    items.push({cls:"warn",e:gi("list"),msg:"<b>Session numbers need tidying</b> · "+plural(nt.length,"client"),
+      sub:dups?"duplicate numbers found - a fix is suggested":"gaps or blanks found - a fix is suggested",
+      btn:"Review",act:()=>numTidySheet()});}
   const sups=(S.supervision||[]).filter(s=>s.date&&parseD(s.date)<=t).sort((a,b)=>parseD(b.date)-parseD(a.date));
   if(sups.length){const days=Math.floor((t-parseD(sups[0].date))/86400000);
     if(days>35)items.push({cls:"acc",e:gi("supervision"),msg:"<b>Supervision due</b> · last was "+days+" days ago",

@@ -133,6 +133,8 @@ const results = await page.evaluate(async () => {
   build([{ code: "CCC", rate: 0, payer: "none" }]);
   sessFilter = { q: "", seg: "unpaid", view: "list" };
   go("sessions"); await sleep(250);
+  /* a busy machine can take longer than that to draw the list - wait for it, up to 3s */
+  for (let w = 0; w < 30 && !document.querySelector("#slist"); w++) await sleep(100);
   const badge = document.querySelector('#seg button[data-s="unpaid"] .badge');
   ok("the Unpaid tab carries no badge for a practice that bills nothing", !badge, badge && badge.textContent);
   ok("the Unpaid worklist is empty", /Nothing overdue/i.test(document.querySelector("#slist").textContent),
