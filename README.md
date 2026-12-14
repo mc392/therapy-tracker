@@ -41,7 +41,7 @@ npm run test:tax             # 134 tax-engine tests, derived from the HMRC rules
 npm run test:behaviour       # opens the forms, clicks Save, asserts what landed in the data
 npm run test:guidance        # every info icon opens a sheet; the app map, Getting started, search and help
 npm run test:import          # the spreadsheet importer against the shapes real sheets take
-npm run test:rent | test:tiers | test:pins | test:projection | test:review
+npm run test:rent | test:pins | test:projection | test:review
 ```
 
 Every suite's expectations are derived from the documented rule, never pasted from what the code

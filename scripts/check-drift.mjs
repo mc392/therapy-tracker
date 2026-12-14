@@ -12,13 +12,21 @@ import { execSync } from "node:child_process";
 
 const problems = [];
 const fail = (m) => problems.push(m);
+/* Web-first since Dec 2026 (package.json "groundwork.iosFrozen"). While the iOS wrapper is frozen,
+   a seam it relies on going missing is reported but does not fail the check: the web app is the
+   product, and a frozen native layer must not block a change made for it. Section 4 guards the
+   WEB app (one copy of index.html) and always fails. Turn the flag off
+   and clear every warning before cutting another iOS build. */
+const IOS_FROZEN = JSON.parse(readFileSync("package.json", "utf8")).groundwork?.iosFrozen === true;
+const iosWarnings = [];
+const iosFail = (m) => (IOS_FROZEN ? iosWarnings : problems).push(m);
 
 /* ---- 1. The web app is where Capacitor thinks it is ---- */
 const cfg = JSON.parse(readFileSync("capacitor.config.json", "utf8"));
 if (cfg.webDir !== "TherapyTracker-web")
-  fail(`capacitor.config.json webDir is "${cfg.webDir}" - it must stay the live web app, not a copy of it`);
+  iosFail(`capacitor.config.json webDir is "${cfg.webDir}" - it must stay the live web app, not a copy of it`);
 if (!existsSync(`${cfg.webDir}/index.html`))
-  fail(`${cfg.webDir}/index.html is missing`);
+  iosFail(`${cfg.webDir}/index.html is missing`);
 
 const html = readFileSync("TherapyTracker-web/index.html", "utf8");
 
@@ -45,25 +53,10 @@ const SEAMS = [
   ["async function importFromText(", "the records folder restores through this - importJSON() minus the file input"],
   ["function markBackedUp(",    "an iCloud records folder answers the manual-backup nag through this"],
   ["function sheetPromise(",    "every question the records folder asks is one of these"],
-  ["function encPromptSetup(",  "offered after restoring an encrypted folder file onto a phone with no passphrase"],
-  /* GroundWork Plus: the native StoreKit block refreshes the shared entitlement cache by name.
-     Rename one of these and the PWA carries on perfectly while purchases stop working on iOS. */
-  ["function plusActive(",      "the entitlement gate every locked view asks"],
-  ["function plusTier(",        "which tier this device holds - the whole two-tier gate resolves through it"],
-  ["const FEATURE_TIER=",       "the feature→tier split; the one place that decides what the subscription buys"],
-  ["function taxYearPaid(",     "the tax year gate - Pro plus that year, and the one place both are required together"],
-  ["function taxPackThrough(",  "the tax year watermark every masked figure is decided by"],
-  ["function taxPackGrant(",    "the only writer of the watermark, and the only thing stopping a purchase being lost"],
-  ["const TAX_PACK_KEY=",       "the tax year cache, deliberately separate from tt_plus so a lapse cannot wipe a non-consumable"],
-  ["function plusRead(",        "the native StoreKit block reads the cache through this"],
-  ["function plusWrite(",       "the native StoreKit block writes the cache through this"],
-  ["function plusClear(",       "how a lapsed subscription clears the cache"],
-  ["function openPlusSheet(",   "the one paywall; every lock card and the Settings row open it"],
-  ["window.GWPlusNative",       "the only seam between shared code and StoreKit - shared code never calls Capacitor directly"],
-  ["GW-LICENCE-PUBKEY",         "the marker scripts/issue-licence.mjs --keygen patches the public key into"]
+  ["function encPromptSetup(",  "offered after restoring an encrypted folder file onto a phone with no passphrase"]
 ];
 for (const [needle, why] of SEAMS)
-  if (!html.includes(needle)) fail(`index.html no longer contains \`${needle}\` - ${why}`);
+  if (!html.includes(needle)) iosFail(`index.html no longer contains \`${needle}\` - ${why}`);
 
 /* ---- 3. The native block is present and still inert on the web ---- */
 /* The records folder is JS in the native block plus Swift behind it, and the two halves can
@@ -76,14 +69,14 @@ if (existsSync("ios/App/App/GroundWorkRecordsFolder.swift")) {
   const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
   for (const m of FOLDER_CALLS) {
     if (!plugin.includes(`CAPPluginMethod(name: "${m}"`))
-      fail(`GroundWorkNativePlugin does not declare \`${m}\` - Capacitor would reject the call at runtime, on a phone, with the web layer none the wiser`);
+      iosFail(`GroundWorkNativePlugin does not declare \`${m}\` - Capacitor would reject the call at runtime, on a phone, with the web layer none the wiser`);
     if (!plugin.includes(`@objc func ${m}(`))
-      fail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
+      iosFail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
     if (!html.includes(`GW.${m}(`))
-      fail(`index.html no longer calls \`GW.${m}()\` - the native records folder has a method nothing reaches`);
+      iosFail(`index.html no longer calls \`GW.${m}()\` - the native records folder has a method nothing reaches`);
   }
 } else {
-  fail("ios/App/App/GroundWorkRecordsFolder.swift is missing - the records folder has no native half");
+  iosFail("ios/App/App/GroundWorkRecordsFolder.swift is missing - the records folder has no native half");
 }
 
 /* The calendar export: an .ics is handed to iOS's own event screen rather than the share sheet,
@@ -93,13 +86,13 @@ if (existsSync("ios/App/App/GroundWorkRecordsFolder.swift")) {
 if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
   const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
   if (!plugin.includes('CAPPluginMethod(name: "openCalendarFile"'))
-    fail("GroundWorkNativePlugin does not declare `openCalendarFile` - an .ics would silently go back to the share sheet on iOS, which is the dead end the method exists to replace");
+    iosFail("GroundWorkNativePlugin does not declare `openCalendarFile` - an .ics would silently go back to the share sheet on iOS, which is the dead end the method exists to replace");
   if (!plugin.includes("@objc func openCalendarFile("))
-    fail("GroundWorkNativePlugin declares `openCalendarFile` but does not implement it");
+    iosFail("GroundWorkNativePlugin declares `openCalendarFile` but does not implement it");
   if (!html.includes("GW.openCalendarFile("))
-    fail("index.html no longer calls `GW.openCalendarFile()` - the native calendar screen has a method nothing reaches");
+    iosFail("index.html no longer calls `GW.openCalendarFile()` - the native calendar screen has a method nothing reaches");
   if (!html.includes("function icsFile("))
-    fail("index.html no longer builds an .ics (`icsFile`) - the native calendar screen has nothing to present");
+    iosFail("index.html no longer builds an .ics (`icsFile`) - the native calendar screen has nothing to present");
 }
 
 /* Writing sessions into the phone's calendar. Two silent failures guarded here, and the second
@@ -108,25 +101,25 @@ if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
   const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
   for (const m of ["calendarList", "calendarAdd"]) {
     if (!plugin.includes(`CAPPluginMethod(name: "${m}"`))
-      fail(`GroundWorkNativePlugin does not declare \`${m}\` - the calendar write would reject at runtime and iOS would drop back to handing over a file, which is the dead end EventKit replaced`);
+      iosFail(`GroundWorkNativePlugin does not declare \`${m}\` - the calendar write would reject at runtime and iOS would drop back to handing over a file, which is the dead end EventKit replaced`);
     if (!plugin.includes(`@objc func ${m}(`))
-      fail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
+      iosFail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
     if (!html.includes(`GW.${m}(`))
-      fail(`index.html no longer calls \`GW.${m}()\` - the native calendar bridge has a method nothing reaches`);
+      iosFail(`index.html no longer calls \`GW.${m}()\` - the native calendar bridge has a method nothing reaches`);
   }
   /* The Settings card asks where access stands; it must never ask FOR it. A permission sheet
      raised by opening a settings page is what App Review Guideline 5.1.1 calls a request with no
      context, and it shipped that way once already. */
   if (!html.includes("ask:false"))
-    fail("index.html no longer passes `ask:false` to calendarList - painting the Settings card would raise the calendar permission prompt on a screen nobody asked a calendar question on");
+    iosFail("index.html no longer passes `ask:false` to calendarList - painting the Settings card would raise the calendar permission prompt on a screen nobody asked a calendar question on");
   if (!plugin.includes('call.getBool("ask"'))
-    fail("GroundWorkNativePlugin no longer honours the `ask` flag on calendarList - the web layer's `ask:false` would silently prompt anyway");
+    iosFail("GroundWorkNativePlugin no longer honours the `ask` flag on calendarList - the web layer's `ask:false` would silently prompt anyway");
   if (!plugin.includes("func calendarAuthStatus("))
-    fail("GroundWorkNativePlugin no longer has calendarAuthStatus() - reporting access without requesting it is the whole point of that flag");
+    iosFail("GroundWorkNativePlugin no longer has calendarAuthStatus() - reporting access without requesting it is the whole point of that flag");
   if (!plugin.includes("import EventKit"))
-    fail("GroundWorkNativePlugin no longer imports EventKit - the calendar methods cannot compile without it");
+    iosFail("GroundWorkNativePlugin no longer imports EventKit - the calendar methods cannot compile without it");
   if (!html.includes("window.GWCalendarNative"))
-    fail("index.html no longer declares `window.GWCalendarNative` - the shared calendar code's only seam to the native writer");
+    iosFail("index.html no longer declares `window.GWCalendarNative` - the shared calendar code's only seam to the native writer");
   /* iOS does not fail politely here: asking for calendar access with no usage string in the
      Info.plist terminates the app. Both keys are needed - the deployment target is iOS 15, and
      iOS 17 reads the full-access one instead of the legacy one. */
@@ -134,10 +127,10 @@ if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
   /* White clock and battery over the green header - Capacitor reads this key at start-up. Without
      it iOS draws them black, and on iOS 26 adds a pale wash behind them to make black legible. */
   if (!plist.includes("<string>UIStatusBarStyleLightContent</string>"))
-    fail("Info.plist no longer sets UIStatusBarStyle to UIStatusBarStyleLightContent - the status bar would draw black over the green header");
+    iosFail("Info.plist no longer sets UIStatusBarStyle to UIStatusBarStyleLightContent - the status bar would draw black over the green header");
   for (const k of ["NSCalendarsFullAccessUsageDescription", "NSCalendarsUsageDescription"])
     if (!plist.includes(k))
-      fail(`Info.plist is missing ${k} - iOS terminates the app when calendar access is requested without it`);
+      iosFail(`Info.plist is missing ${k} - iOS terminates the app when calendar access is requested without it`);
 }
 
 /* Is the watch app in this build? One switch, in package.json - see section 6. */
@@ -153,16 +146,16 @@ const WATCH_ON = JSON.parse(readFileSync("package.json", "utf8")).groundwork?.wa
 if (existsSync("ios/App/App/Info.plist")) {
   const plist = readFileSync("ios/App/App/Info.plist", "utf8");
   if (!/<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/.test(plist))
-    fail("Info.plist no longer declares ITSAppUsesNonExemptEncryption = NO - every build would stop on Missing Compliance");
+    iosFail("Info.plist no longer declares ITSAppUsesNonExemptEncryption = NO - every build would stop on Missing Compliance");
 }
 if (existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
   const pbx = readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8");
   const manifests = [["ios/App/App/PrivacyInfo.xcprivacy", "6D1A0C0E2F00000000000002"]];
   if (WATCH_ON) manifests.push(["ios/App/GroundWorkWatch/PrivacyInfo.xcprivacy", "6D1A0C0E2F00000000000004"]);
   for (const [file, ref] of manifests) {
-    if (!existsSync(file)) fail(`${file} is missing - Apple flags a bundle that reads required-reason APIs without one`);
+    if (!existsSync(file)) iosFail(`${file} is missing - Apple flags a bundle that reads required-reason APIs without one`);
     else if (!pbx.includes(`${ref} /* PrivacyInfo.xcprivacy in Resources */,`))
-      fail(`${file} is not in its target's Resources phase - run node scripts/add-privacy-manifest.mjs`);
+      iosFail(`${file} is not in its target's Resources phase - run node scripts/add-privacy-manifest.mjs`);
   }
 }
 
@@ -171,96 +164,21 @@ if (existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
 if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
   const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
   if (!plugin.includes('CAPPluginMethod(name: "haptic"'))
-    fail("GroundWorkNativePlugin does not declare `haptic` - every tap the web layer asks for would be rejected, silently, on a phone");
+    iosFail("GroundWorkNativePlugin does not declare `haptic` - every tap the web layer asks for would be rejected, silently, on a phone");
   if (!plugin.includes("@objc func haptic("))
-    fail("GroundWorkNativePlugin declares `haptic` but does not implement it");
+    iosFail("GroundWorkNativePlugin declares `haptic` but does not implement it");
   if (!html.includes("GW.haptic(") || !html.includes("window.GWHapticsNative"))
-    fail("index.html no longer reaches `GW.haptic()` through `window.GWHapticsNative` - the shared haptic() helper's only seam");
+    iosFail("index.html no longer reaches `GW.haptic()` through `window.GWHapticsNative` - the shared haptic() helper's only seam");
   if (!html.includes("function haptic("))
-    fail("index.html no longer defines haptic() - the native method has nothing calling it");
-}
-
-/* GroundWork Plus / Pro: the same silent-failure shape as the records folder above, and now
-   across two products. A method the web layer calls that the plugin does not declare rejects at
-   runtime, on a phone, and the paywall just says the subscription is unavailable. */
-const PLUS_CALLS = ["plusProducts", "plusStatus", "plusPurchase", "taxPurchase", "plusRestore",
-                    "plusRedeem", "plusManage"];
-if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
-  const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
-  for (const m of PLUS_CALLS) {
-    if (!plugin.includes(`CAPPluginMethod(name: "${m}"`))
-      fail(`GroundWorkNativePlugin does not declare \`${m}\` - StoreKit would reject the call at runtime and the paywall would report the subscription unavailable`);
-    if (!plugin.includes(`@objc func ${m}(`))
-      fail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
-    if (!html.includes(`GW.${m}(`))
-      fail(`index.html no longer calls \`GW.${m}()\` - the native subscription bridge has a method nothing reaches`);
-  }
-  /* The one that costs real money if it rots: the ORIGINAL product id has always entitled
-     everything, so it must keep mapping to the top tier. Re-pointing it at the cheaper one would
-     take the tax engine off every existing subscriber, silently, on update. */
-  const legacy = plugin.split("\n").find((l) => l.includes("groundwork.plus.annual"));
-  if (!legacy) fail("the original subscription product id has gone from GroundWorkNativePlugin - an id can never be reused, and every existing subscriber holds that one");
-  else if (!/"pro(\.legacy)?"\s*:/.test(legacy))
-    fail("the original product id no longer maps to the `pro` tier - every existing subscriber bought everything, and pointing that id at anything smaller takes features off them on update");
-  /* The tax years are sold as non-consumables and the id prefix is what the year is parsed out of
-     at both ends. A change to it orphans every purchase already made, silently: the store still
-     owns them, and the app stops recognising them. */
-  if (!plugin.includes('taxYearPrefix = "uk.co.charlottebloortherapy.groundwork.taxyear."'))
-    fail("the tax year product id prefix has changed - every tax year already bought would stop being recognised, and the purchases cannot be re-issued");
-  if (!html.includes('TAX_PACK_PREFIX="uk.co.charlottebloortherapy.groundwork.taxyear."'))
-    fail("index.html's tax year product id prefix no longer matches the Swift one - the two halves would disagree about what a purchase was for");
+    iosFail("index.html no longer defines haptic() - the native method has nothing calling it");
 }
 
 if (!html.includes("Native iOS shell (Capacitor)"))
-  fail("the native iOS block has gone from index.html");
+  iosFail("the native iOS block has gone from index.html");
 if (!html.includes("CAP.isNativePlatform && CAP.isNativePlatform()"))
-  fail("the native block's isNativePlatform() guard is missing - it would now run in the browser too");
+  iosFail("the native block's isNativePlatform() guard is missing - it would now run in the browser too");
 if (!html.includes('window.Capacitor.isNativePlatform()')) 
-  fail("the service worker registration no longer skips the native shell");
-
-/* ---- 3b. The paywall stayed in the layer it belongs in ----
-   docs/monetisation.md §2: the gate lives in views and buttons only. Two ways that can rot,
-   both silent - the tax engine would still be correct and the tests would still pass, but a
-   lapsed subscriber would lose access to their own records, or a tax test would start failing
-   for a reason that has nothing to do with tax. */
-const ENGINE_MUST_BE_PURE = [
-  "function tyNet(", "function taxLiability(", "function mtdQuarters(",
-  "function mtdExport(", "function ledgerBetween(", "function taxForYear(",
-  "function taxPot(", "function taxSchedule(", "function taxTimeline(",
-  /* ukTax gained employment-income stacking in Sep 2026 and reads settings for it, exactly as it
-     already reads the region and the loan plan. It is still called straight from
-     tests/tax-tests.js, so it is still held to the same rule. */
-  "function ukTax(", "function ukBands("
-];
-for (const fn of ENGINE_MUST_BE_PURE) {
-  const at = html.indexOf(fn);
-  if (at < 0) { fail(`index.html no longer contains \`${fn}\` - the drift check cannot see the engine`); continue; }
-  // the function body, near enough: up to the next top-level `\nfunction `
-  const end = html.indexOf("\nfunction ", at + fn.length);
-  const body = html.slice(at, end < 0 ? html.length : end);
-  if (body.includes("plusLocked("))
-    fail(`${fn} calls plusLocked() - the paywall belongs in the view layer, not the tax engine (tests/tax-tests.js calls this directly)`);
-  /* Same rule, second axis. A tax year is bought per year, and putting that test inside the engine
-     would mean tests/tax-tests.js started depending on what this device has paid for. The view
-     decides whether to CALL the engine; the engine never decides whether to answer. */
-  if (body.includes("taxYearPaid(") || body.includes("taxYearLocked("))
-    fail(`${fn} calls taxYearPaid()/taxYearLocked() - the tax year gate belongs in the view layer, not the engine`);
-}
-const DATA_PLANE = ["async function commit(", "async function exportJSON(", "function importJSON(",
-  "async function importFromText(",
-  /* Who pays for a client's work decides whether the app asks for money at all. A billing state
-     reaching into it would mean a lapsed subscriber's salaried caseload turning back into a list
-     of debts she does not owe. */
-  "function sessionEarns(", "function payerOf("];
-for (const fn of DATA_PLANE) {
-  const at = html.indexOf(fn);
-  if (at < 0) { fail(`index.html no longer contains \`${fn}\``); continue; }
-  const end = html.indexOf("\nfunction ", at + fn.length);
-  const body = html.slice(at, end < 0 ? html.length : end);
-  for (const gate of ["plusLocked(", "taxYearPaid(", "taxYearLocked("])
-    if (body.includes(gate))
-      fail(`${fn} calls ${gate}) - a paywall must never sit between a therapist and her own records`);
-}
+  iosFail("the service worker registration no longer skips the native shell");
 
 /* ---- 4. Nothing has committed a second copy of the app ---- */
 let tracked = "";
@@ -282,12 +200,12 @@ if (existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
   const pbx = readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8");
   for (const f of ["GroundWorkNativePlugin.swift", "GroundWorkRecordsFolder.swift"])
     if (!pbx.includes(f))
-      fail(`${f} is not in the Xcode target - run \`node scripts/add-native-plugin.mjs\``);
+      iosFail(`${f} is not in the Xcode target - run \`node scripts/add-native-plugin.mjs\``);
 }
 if (existsSync("ios/App/App/capacitor.config.json")) {
   const gen = JSON.parse(readFileSync("ios/App/App/capacitor.config.json", "utf8"));
   if (!(gen.packageClassList || []).includes("GroundWorkNativePlugin"))
-    fail("GroundWorkNativePlugin is not in packageClassList - it will never reach Capacitor.Plugins; run `node scripts/register-native-plugin.mjs`");
+    iosFail("GroundWorkNativePlugin is not in packageClassList - it will never reach Capacitor.Plugins; run `node scripts/register-native-plugin.mjs`");
 }
 
 /* ---- 6. The watch app is in the project, and still points at this app ----
@@ -304,7 +222,7 @@ const WATCH_SOURCES = [
   "SettingsView.swift"
 ];
 for (const f of [...WATCH_SOURCES, "Info.plist"])
-  if (!existsSync(`${WATCH_DIR}/${f}`)) fail(`${WATCH_DIR}/${f} is missing`);
+  if (!existsSync(`${WATCH_DIR}/${f}`)) iosFail(`${WATCH_DIR}/${f} is missing`);
 
 /* iPhone, or iPhone + iPad: package.json "groundwork.ipad" decides, and the project must agree.
    TARGETED_DEVICE_FAMILY 1 is iPhone only; "1,2" adds iPad. Apple NEVER lets a shipped app drop
@@ -319,7 +237,7 @@ if (existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
   const fam = [...readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8")
     .matchAll(/TARGETED_DEVICE_FAMILY = "?([\d,]+)"?;/g)].map((m) => m[1]).filter((f) => f !== "4");
   if (!fam.length || fam.some((f) => f !== want))
-    fail(`the app targets device family ${fam.join(" / ") || "(none)"} but package.json groundwork.ipad is ${IPAD_ON} - set TARGETED_DEVICE_FAMILY = ${IPAD_ON ? '"1,2"' : "1"}`);
+    iosFail(`the app targets device family ${fam.join(" / ") || "(none)"} but package.json groundwork.ipad is ${IPAD_ON} - set TARGETED_DEVICE_FAMILY = ${IPAD_ON ? '"1,2"' : "1"}`);
 }
 
 /* Held back from 1.0 (package.json "groundwork.watchApp": false): then the target must be ABSENT.
@@ -329,37 +247,41 @@ if (existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
 if (!WATCH_ON && existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
   const pbx = readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8");
   if (/GroundWorkWatch|Embed Watch Content|watchkitapp/.test(pbx))
-    fail("the watch app is in the Xcode project but package.json groundwork.watchApp is false - it would ship; remove the target or switch it on deliberately");
+    iosFail("the watch app is in the Xcode project but package.json groundwork.watchApp is false - it would ship; remove the target or switch it on deliberately");
 }
 if (WATCH_ON && existsSync("ios/App/App.xcodeproj/project.pbxproj")) {
   const pbx = readFileSync("ios/App/App.xcodeproj/project.pbxproj", "utf8");
   if (!pbx.includes("GroundWorkWatch")) {
-    fail("the watch target is not in the Xcode project - run `node scripts/add-watch-target.mjs`");
+    iosFail("the watch target is not in the Xcode project - run `node scripts/add-watch-target.mjs`");
   } else {
     for (const f of WATCH_SOURCES)
       if (!pbx.includes(`${f} in Sources`))
-        fail(`${f} is not compiled by the watch target - run \`node scripts/add-watch-target.mjs\``);
+        iosFail(`${f} is not compiled by the watch target - run \`node scripts/add-watch-target.mjs\``);
     if (!pbx.includes("Embed Watch Content"))
-      fail("the watch app is not embedded in the iPhone app - it would never reach a wrist");
+      iosFail("the watch app is not embedded in the iPhone app - it would never reach a wrist");
     if (!pbx.includes("isa = PBXTargetDependency"))
-      fail("App does not depend on the watch target - it would be embedded unbuilt");
+      iosFail("App does not depend on the watch target - it would be embedded unbuilt");
   }
 }
 
 if (existsSync(`${WATCH_DIR}/Info.plist`)) {
   const plist = readFileSync(`${WATCH_DIR}/Info.plist`, "utf8");
   if (!plist.includes("<key>WKApplication</key>"))
-    fail("the watch Info.plist has no WKApplication key - watchOS would not treat it as an app");
+    iosFail("the watch Info.plist has no WKApplication key - watchOS would not treat it as an app");
   if (!plist.includes(`<string>${cfg.appId}</string>`))
-    fail(
+    iosFail(
       `the watch app's WKCompanionAppBundleIdentifier does not match capacitor.config.json's appId (${cfg.appId}) - it would not install`
     );
 }
 
+if (iosWarnings.length) {
+  console.warn(`\n  iOS wrapper is frozen - ${iosWarnings.length} iOS-only issue(s), not failing:`);
+  for (const w of iosWarnings) console.warn(`    ! ${w}`);
+}
 if (problems.length) {
   console.error("\nDrift between the web app and the iOS wrapper:\n");
   for (const p of problems) console.error(`  ✗ ${p}`);
   console.error("");
   process.exit(1);
 }
-console.log(`  no drift - ${SEAMS.length} seams intact, one copy of the app, ${WATCH_ON ? "watch app wired in" : "watch app held back from the build"}`);
+console.log(`  no drift - ${iosWarnings.length ? "web checks pass (iOS frozen)" : SEAMS.length + " seams intact"}, one copy of the app, ${WATCH_ON ? "watch app wired in" : "watch app held back from the build"}`);

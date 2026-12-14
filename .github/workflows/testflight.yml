@@ -6,9 +6,10 @@ name: TestFlight
 #
 # One-time setup and the manual fallback are documented in docs/releasing.md.
 
+# FROZEN (Dec 2026): development is web-first, so the tag trigger is removed and this only
+# runs if started by hand from the Actions tab. Restore the `push: tags: ["ios-v*"]` trigger
+# (and set package.json "groundwork.iosFrozen" to false) to resume iOS releases.
 on:
-  push:
-    tags: ["ios-v*"]
   workflow_dispatch:
     inputs:
       build_number:

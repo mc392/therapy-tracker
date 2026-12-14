@@ -1,5 +1,17 @@
 # GroundWork - Claude Code Reference
 
+## Read first: what "the app" means
+- **"GroundWork", "the app", "the tracker" or "GroundWork tracker" means the WEB app**:
+  `TherapyTracker-web/index.html`, served at `groundworkpractice.co.uk`, which is what Charlotte
+  uses. Make every requested change there and only there.
+- **Do not touch the iOS wrapper** (`ios/`, the native block at the end of `index.html`,
+  `capacitor.config.json`, `scripts/*native*`, `testflight.yml`) unless the request explicitly says
+  iOS, iPhone app, native app, App Store or TestFlight. It is frozen - see *Native iOS wrapper -
+  FROZEN* below. A web change that breaks an iOS-only seam is fine; `npm run check` only warns.
+- **"GroundWork Notes" / "notes" is a different app** - native Swift, in the separate
+  `mc392/notes-vault` repo. Only work on it when it is named. The one link between the two is the
+  schedule file (`syncSchedules()`); keep `scripts/check-schedule-parity.mjs` passing.
+
 ## Project overview
 Single-file offline PWA for Charlotte Bloor Therapy (UK sole-trader therapist). Tracks clients, sessions, rooms, supervision, and payments. Installable on iOS/Android/desktop via PWA.
 
@@ -41,188 +53,24 @@ TherapyTracker-web/
 Hosted on GitHub Pages. Push to `main` → GitHub Actions deploys `TherapyTracker-web/` automatically.
 Live URL: **`https://groundworkpractice.co.uk/`** - the custom domain is set in the repo's Settings › Pages (with an Actions deploy the `CNAME` file is informational only); the old `mc392.github.io/therapy-tracker/` address redirects there. **The web app's origin is that domain**, so its IndexedDB lives there too.
 
-## Native iOS wrapper (Capacitor, added Aug 2026)
-
-> **Pushing to GitHub updates the website, not the iPhone app.** The web app deploys to
-> Pages on every push; the iOS app bundles a *copy* of it (`ios/App/App/public`, gitignored,
-> rebuilt by `npm run sync`) that only changes when someone cuts a build. `npm run release`
-> bumps the build number, syncs and tags; pushing that tag runs `.github/workflows/testflight.yml`.
-> Full detail - including the App Store Connect secrets it needs - in **`docs/releasing.md`**.
-> Capacitor 8 uses SwiftPM, so there is **no `.xcworkspace`**: build `ios/App/App.xcodeproj`,
-> whose `App` scheme is checked in under `xcshareddata` precisely so CI can find it.
-
-The iOS app is **this same `index.html`**, not a fork - `webDir` points at `TherapyTracker-web/`
-itself and `ios/App/App/public/` is a gitignored copy rebuilt on every sync. Full detail in
-**`docs/ios-native.md`**; the parts that constrain editing this file:
-
-- **One guarded block at the end of `index.html` holds everything iOS-specific.** It returns
-  immediately unless `Capacitor.isNativePlatform()`, so the PWA is byte-for-byte unaffected.
-  It **wraps** `download()`, `printReceipt()` and `VIEWS.settings` rather than reimplementing
-  them, which is what keeps the two builds in step - but it also means **renaming any of those
-  silently breaks a native feature while the web app carries on working perfectly.**
-  `npm run check` asserts every name it reaches for; run it before pushing a rename.
-- **`receiptHTML()` was split out of `printReceipt()`** so the native side can render the same
-  markup to a real PDF. Keep it returning `{html,num}` - the native layer names both.
-- **`.webonly`** hides copy that only makes sense in a browser tab (currently the "Add to your
-  Home Screen" line). Mark, don't delete.
-- **Device-only settings are `tt_lock`, `tt_lock_grace`, `tt_notify` in localStorage, never in
-  `S`** - `S` travels in backups, and restoring onto another phone must not change that phone's
-  lock.
-- **`sw.js` is skipped on native** (service workers do not register on Capacitor's scheme and the
-  bundle is already local) and pruned from the copied app, along with `icon-ideas/`.
-- **Two Swift files are wired by `scripts/add-native-plugin.mjs`**, not one:
-  `GroundWorkNativePlugin.swift` (the `@objc` surface, including `haptic`) and `GroundWorkRecordsFolder.swift` (the
-  records folder's bookmark and file IO). Adding a third means adding it to that script's `FILES`
-  list, and `npm run check` asserts both are in the Xcode target.
-- **Each target carries a `PrivacyInfo.xcprivacy`** (Sep 2026) - the app's for `UserDefaults` and
-  file dates in `GroundWorkRecordsFolder.swift`, the Watch's for `UserDefaults` in
-  `SessionTimer.swift`. Both declare no tracking and **no collected data**, which must stay in step
-  with the store's "Data Not Collected" label. **Using another required-reason API means adding
-  it to the manifest first**, or the upload is flagged ITMS-91053. `scripts/add-privacy-manifest.mjs`
-  wires them into each target's Resources phase on every sync; `npm run check` asserts it, and
-  that `Info.plist` keeps `ITSAppUsesNonExemptEncryption = NO` (WebCrypto is the OS's own
-  cryptography, so builds skip the export-compliance question).
-- **iPhone AND iPad: `TARGETED_DEVICE_FAMILY = "1,2"`, chosen 26 Sep 2026** - `package.json`
-  `"groundwork": {"ipad": true}` is the switch and `npm run check` fails if the Xcode project
-  disagrees with it. **Apple never lets a shipped app drop iPad support**, so once a version with it
-  is released the flag cannot go back to `false`. What makes it work: the iPad gets the
-  `min-width:900px` sidebar layout; `sharePDF` and the records-folder picker already set a popover
-  `sourceView`/`sourceRect` (without one, an iPad crashes on present - any NEW sheet or picker
-  presented from Swift must set one too); and the native block says **"iPad" on an iPad** - one
-  MutationObserver swaps "iPhone" for "iPad" in on-screen text (never `iPhone/iPad`), because the
-  copy names the phone ~50 times. iPadOS's WKWebView reports a Mac user agent, so an iPad is
-  detected as `iPad` in the UA **or** a Mac UA with `maxTouchPoints > 1` (`data-device="ipad"`).
-  **`npm run test:ipad`** (11 checks) - verified to fail (5 of 11) with the rule off. Screenshots:
-  `--size ipad` on both render scripts (2064x2752, the 13" size App Store Connect requires).
-- **The launch runbook is `docs/app-store-launch-guide.md`** - status, the store copy to paste
-  (character-limit checked) and reviewer notes. App Store screenshots come from
-  `scripts/render-store-screenshots.mjs` (real app, synthetic practice, fake phone), and the
-  captioned promotional set from `scripts/render-store-promo.mjs` (headline + the untouched screen
-  in a phone frame; a paid screen carries a Pro / tax-year tag; Nunito vendored in
-  `scripts/assets/` under the OFL); the website
-  carries `support.html` and a demo backup at `demo/` for App Review, which `prune-public.mjs`
-  keeps out of the iOS bundle. **Terms no longer describe the app as beta** - Guideline 2.2.
-
-### The records folder (Sep 2026) - where the data actually lives on iOS
-**The counsellor picks a folder, normally in iCloud Drive, and every save is rewritten into it.**
-The same idea as GroundWork Notes, which has always kept records in a folder the counsellor owns;
-the point is that there is nothing to remember. Settings › This iPhone › *Where your records are
-saved*. Native half is `ios/App/App/GroundWorkRecordsFolder.swift` (document picker +
-security-scoped bookmark + coordinated IO); full detail in **`docs/ios-native.md` § The records
-folder**.
-
-- **It is NOT a rewrite of the store and NOT sync.** `S` is still one object read synchronously
-  from IndexedDB on every render; the folder holds the durable copy. Export/Restore are untouched
-  and are still how records move between devices - "Multi-tab / multi-device writes" below is
-  unchanged.
-- **The folder is never overwritten blind, and WHO wrote it is recorded, never inferred.**
-  `checkFolder()` reads `.GroundWork-writer.json` - a hidden marker beside the records naming the
-  device that last wrote them (`tt_folder_device`). Its own id is never a conflict however the
-  dates have drifted; a different id always is. A marker is written **after** the records, never
-  before: one claiming this device over somebody else's records is what would let the next save
-  overwrite them. A conflict pauses folder writes (`_folderHeld`) and asks which copy wins;
-  IndexedDB saving carries on regardless, so "Decide later" loses nothing.
-  - **This replaced a modification-date comparison, which was wrong twice over** and asked "two
-    copies of your records?" on every launch of a phone that was the only writer (Sep 2026).
-    **iCloud restamps** a file when it uploads, so the date read back is not the date written; and
-    **the WebView is suspended on backgrounding** - `flushAutoBackup()` fires, the native write
-    lands on its own queue, and iOS suspends JS before the continuation that records the write can
-    run. Both leave a date this device cannot account for. Don't reintroduce an mtime test; the
-    marker is the answer and the mtime is only ever wording for the sheet.
-  - **No marker + this device has written here before = adopt it and stamp one.** That is the
-    one-time migration for folders written before markers existed, and it is why the fix does not
-    ask everybody once more. A folder this device has *never* written to still asks - that is the
-    new-phone case, which is the whole point.
-- **A failed folder write falls back to the Documents copy.** `retireDeviceCopy()` runs only after
-  a folder write has landed, and `tt_autobk_retired` is cleared the moment one fails. A save that
-  cannot reach the folder must never be a save with no copy at all.
-- **`markBackedUp()` is called only when the folder is in iCloud Drive** (`RecordsFolder.isInICloud`,
-  which answers no whenever it cannot tell). That is the one change to the manual-backup nag, and
-  the whole point of the feature. A folder under "On My iPhone" is not off this phone, so the
-  reminder stays on and the card says why.
-- **Reading back goes through `importFromText()`** - `importJSON()` minus the file input, split out
-  for exactly this. Same passphrase prompt, same `validateImport`, same two tiers of
-  `restoreConfirm`. Never add a shortcut past it.
-- The offer to pick a folder is made **once** (`tt_folder_asked`), 5s after launch, to somebody
-  with 3+ sessions - deliberately not a setup-wizard step.
-- **`npm run test:folder`** (`scripts/check-records-folder.mjs`) drives all of it in a real browser
-  with a fake Capacitor, 36 assertions including the conflict → restore → resume path, all
-  three marker cases, and (Sep 2026) the calendar-file routing that shares its fake phone. Needs
-  `npm i --no-save playwright`. **The Swift has never been compiled** - same caveat as the watch
-  app; `npm run check` asserts the two halves still name the same methods.
-
-### Automatic backups on the phone (Aug 2026) - the fallback since Sep 2026
-What an iPhone with **no records folder chosen** gets, and what comes back if the chosen folder
-stops answering. Desktop Chrome/Edge auto-saves an encrypted backup silently through the File
-System Access API; that API does not exist on iOS, so behind the native guard **every `commit()`
-also writes a copy into the app's Documents folder**, 2s debounced:
-- `backupPayload()` (near `exportJSON`) is now the **single** backup envelope - `exportJSON`,
-  `encPayload` and the native auto-backup all build their file from it. Adding a field in one
-  place is the whole point; don't reintroduce a second literal.
-- **`encReady()` decides per write.** Passphrase set → `encPayload()` → `GroundWork
-  auto-backup.enc.json`; otherwise the plain payload → `GroundWork auto-backup.json`. A change of
-  mode deletes the superseded *live* file, or yesterday's readable copy would sit in Files
-  forever. The dated copies are deliberately left - they are restore points that cannot be
-  re-encrypted, and they age out within a week anyway.
-- **Rotation**: at most once a day (`tt_autobk_day`) a dated copy goes to
-  `auto-backups/GroundWork YYYY-MM-DD.json`, pruned to the newest 7. Daily, not per-save - seven
-  copies from one afternoon are seven copies of the same afternoon.
-- **It never toasts and never blocks.** `nativeAutoBackup()` returns a boolean and logs; only the
-  Settings › This iPhone › "Back up now" button speaks. The `commit` wrap passes the original's
-  `true`/`false` straight back, so a failed IndexedDB write still raises `#saveBanner` and a
-  failed backup can neither block nor mask it. Last outcome is in `tt_autobk_status`.
-- **`flushAutoBackup()` runs on backgrounding.** iOS suspends the WebView, and a pending 2s timer
-  suspends with it - logging a session then putting the phone straight down is exactly the case
-  this exists for.
-- **`markBackedUp()` is deliberately untouched by this path.** A copy on the same phone is no
-  protection for someone with iCloud Backup off, so the manual-export nag is unchanged; the banner
-  detail line only appends "(an automatic copy is kept on this iPhone)". A *records folder in
-  iCloud Drive* is the only thing that answers that nag.
-- `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` in `Info.plist` are what make that
-  folder visible in the Files app. Without them the files exist but nobody can reach them.
-
-### The watchOS app (Sep 2026) - a timer, and nothing else
-> **HELD BACK FROM 1.0 (26 Sep 2026).** `package.json` `"groundwork": {"watchApp": false}` is the one
-> switch: off, `add-watch-target.mjs` adds nothing, `add-privacy-manifest.mjs` skips the watch
-> manifest, and `npm run check` **fails if the target is in the Xcode project** - so it cannot ship
-> by accident. The target was taken out by reversing `f270a2a`'s project changes (verified: the
-> project file equals its pre-watch state plus the records-folder file, the app's privacy manifest
-> and the build number). Reasons: never tried on a real watch, and a build carrying it makes App
-> Store Connect demand Apple Watch screenshots. Everything below still describes the code, which is
-> kept. To bring it back: set the flag `true`, `npm run sync`, and add Watch screenshots.
-
-`ios/App/GroundWorkWatch/` is a SwiftUI watch app embedded in the iPhone app. It times a
-session and taps the wrist at ten minutes left and at time. **It is the first code here that
-is not the web app**, which is only tolerable because it owns no logic and no data - no
-`derive()`, no `S`, no client anything. Two integers and a date. Nothing syncs in either
-direction; stage 2 is sketched in `docs/watchos-companion-ideas.md`, mechanics in
-`docs/ios-native.md` § The watch app.
-- **The end date is the state; nothing counts down.** watchOS suspends the app the moment the
-  wrist drops, so every figure derives from `Date()` against `endsAt`, and the digits are drawn
-  by `Text(timerInterval:)` / `ProgressView(timerInterval:)`, which keep counting unaided. A
-  decrementing counter would stop with the app and look fine doing it.
-- **The taps are local notifications, scheduled at Start.** A `Timer` in a suspended app does
-  not fire and the tap *is* the feature. The `Timer`s that do exist only flip the screen from
-  counting down to counting up, and are allowed to be late - `refresh()` recomputes from the
-  dates on wake.
-- **`AppDelegate` exists only to present a notification while the app is frontmost**, which
-  watchOS otherwise suppresses - without it the one person who gets no tap is the one looking
-  at the timer. It plays the haptic itself and returns `[.banner]`, never `[.sound]`, so there
-  is no second tap to collide with.
-- **The session length lives in the watch's own `UserDefaults`, not in `S`.** A
-  `settings.sessionMins` on the phone was considered and dropped: with no sync it would be a
-  setting that changes nothing. It becomes the phone's to own when the phone can push.
-- **`scripts/add-watch-target.mjs` wires the target**, idempotently, from `npm run sync` - same
-  reason as `add-native-plugin.mjs`. `npm run check` asserts the target, all four Swift files
-  being compiled, the embed phase, the build dependency, and that the watch's
-  `WKCompanionAppBundleIdentifier` still matches `capacitor.config.json`'s `appId`.
-- **`CURRENT_PROJECT_VERSION` / `MARKETING_VERSION` are literal in the watch target's build
-  settings**, because `release-ios.mjs` bumps them by regex and a watch build number that has
-  drifted from its host is rejected at upload.
-- Accent is `#5C7A6D` - the header's darker sage, not the icon's `#6A8B7C`, because the Start
-  button is white text on it. Same contrast rule as the header gradient.
-- **None of it has been compiled** - written without Xcode. See the checklist at the end of
-  `docs/ios-native.md` § The watch app.
+## Native iOS wrapper - FROZEN (Dec 2026)
+**Development is web-first, for Charlotte, who uses the web app** (`groundworkpractice.co.uk`,
+from a Home Screen icon). The iOS app was never released. Its code is kept but not maintained:
+- `package.json` `"groundwork": {"iosFrozen": true}`. While true, `npm run check` reports
+  iOS-only drift (a renamed `download()`, `printReceipt()`, a changed `receiptHTML()` shape, the
+  Swift halves) as **warnings, not failures**. Do not spend effort keeping the native block in
+  step; do not add to it.
+- The native block at the end of `index.html` still returns on its first line in a browser, so it
+  costs the web app nothing. Leave it in place unless asked to remove it.
+- `testflight.yml` runs only by hand; the `ios-v*` tag trigger is removed.
+- `npm run test:folder` and `npm run test:ipad` test the iOS layer only and need not pass.
+- Every iOS rule that used to live here (records folder, automatic phone backups, watch app,
+  StoreKit, App Review constraints) is in **`docs/ios-frozen-notes.md`**. Read it before reviving
+  iOS, never needed for a web change.
+- **What Charlotte's data relies on, on the web:** IndexedDB in Safari on her phone, kept alive by
+  using the app from the Home Screen (`requestPersistence()`), plus her own manual exports. There
+  is no automatic off-device copy on an iPhone browser, so never weaken the backup reminder, the
+  export path, or the save-failure banner.
 
 ### Mobile chrome: floating bar, grouped rows, iOS-weight switches (Aug 2026)
 A deliberate step toward the way a native app looks, taken in the **shared** CSS rather than behind
@@ -345,8 +193,7 @@ covers all of it, and is the **only** harness that runs the animated paths - see
   feedback generators, so iOS's System Haptics switch governs it; `check-drift.mjs` asserts both
   halves. **Never compiled**, like the rest of the Swift.
 
-### Two CSS traps this file has now hit more than once
-- **A later single-class rule beats `.card`, and `.plusgate` did exactly that** (Sep 2026). `.plusgate{padding:4px 2px 2px}` is right for a paid *surface* dropped inside a sheet that already has padding, but on a `.card` it outranked `.card{padding:18px}` on source order alone - so every gate card had **two pixels** of side padding and its full-width CTA sat hard on the gold ring, reading as a second outline on the button rather than as a frame around it. `.card.plusgate{padding:20px 18px 18px}` puts it back; the ring is `::before`/`::after` at `left:0;right:0` and is unaffected.
+### A CSS trap this file has hit more than once
 - **`input:not([type=checkbox]):not([type=radio]){width:100%}` outranks a plain `.cxrow input`**, so a rule asking for a fixed-width number box never applies and you get a 100%-wide flex item squeezed to whatever is left. That is how the cancellation policy's two boxes came to be 41px wide with the digits clipped inside them. Write the override **in the base selector's shape** - `.cxrow input:not([type=checkbox]):not([type=radio])` - which is the same fix, for the same reason, as the date/time block below. **Measure the computed width; do not eyeball it.**
 
 ### WebKit is not Blink - check form controls on a phone
@@ -476,8 +323,8 @@ and the staged plan this implements: `docs/practitioner-models-2026-09.md`.
   `org` / `none`, `PAYERS` holds the display text - and **absent means `client`**, which is what
   every record written before this meant, so nothing migrates and no existing figure moves. An
   unrecognised stored key falls back the same way, like `CPD_KINDS`. A practice-wide switch cannot
-  say "these six are the charity's and these four are mine", and it would put a third axis beside
-  `feat()` and `plusLocked()` answering nearly the same question.
+  say "these six are the charity's and these four are mine", and it would put a second axis beside
+  `feat()` answering nearly the same question.
 - **`sessionEarns(s)` is THE choke point** - "does this session raise money somebody has to
   collect?" - and `derive()` reads it into `d.earns`, which gates `d.overdue`. That one line is the
   whole of the worst bug this fixed: four readers used to add their own `rate > 0` test and **two
@@ -612,7 +459,7 @@ used to rule this out and has been amended rather than contradicted.
 - `S.paidCharges` is a tick-list, **not accounting**: `ledgerBetween()` ignores it entirely, because a cost belongs to the year it fell due whether or not it's been settled.
 - Paid rows stay in the list for a fortnight **after being ticked** (not after falling due), or settling an old overdue charge would make the row vanish mid-tap with no undo.
 
-### Room rent: a rhythm, a date range, and outside the gate (reworked Sep 2026)
+### Room rent: a rhythm and a date range (reworked Sep 2026)
 A rent step is `{location, effectiveFrom, amount, freq?, endDate?}` - the last two added in v9. It
 was previously an amount and a start date, always read as monthly and never ending, while a
 *separate* "when do you pay for this room?" picker on the room claimed a frequency the charge
@@ -645,8 +492,8 @@ zero. The three answers are now one arrangement:
   bills every month back to the year 2000 and puts thousands of pounds of imaginary cost into
   every past tax year. It starts at the top of the current month, and the room screen is where a
   real start date is set.
-- **What a room costs is OUTSIDE the Pro gate and outside `feat("finances")`** - `roomRentCard()`
-  renders beside `roomFeesCard()`, before the lock, on Money › Costs & income. Being able to set a
+- **What a room costs is outside `feat("finances")`** - `roomRentCard()`
+  renders beside `roomFeesCard()` on Money › Costs & income. Being able to set a
   room up for free and then unable to see, tick off or chase what it owes was worse than not
   having the feature: the app knew money was owed to a landlord and would not say so. `Payments
   due` (gated) now deliberately excludes `kind:"rent"`, and both cards read the same
@@ -687,8 +534,7 @@ fee paid?" dropdown inside the session form, and leaving it blank left the sessi
 - **`roomFeesCard()` / `wireRoomFees()` on Money › Costs & income** is the management surface,
   beside Payments due and the rest of the bills. Due now vs merely accrued, grouped by room, a
   fortnight of settled fees behind a fold with Undo on each. It renders **before, and outside,
-  both `feat("finances")` and `plusLocked("finances")** - money already owed for sessions that
-  happened is neither a preference nor a purchase. Money › Overview keeps a read-out that hands
+  `feat("finances")`** - money already owed for sessions that happened is not a preference. Money › Overview keeps a read-out that hands
   over to it (`go("money",{seg:"costs",focus:"roomFeesCard"})`), which is also where Home's prompt
   and the attention feed now land.
 - `roomDueSheet(loc)` lists accrued fees as well as due ones (ticking only the due ones), and its
@@ -839,7 +685,7 @@ Six collapsible `<details class="sgrp">` groups (**business / app** / data / rec
 
 ## Tabs (restructured Aug 2026)
 **Home · Sessions · Practice · Money · Tax.** `TAB_ALIAS` maps the old names (`clients`, `supervision`, `income`, `raw`) onto the new tab **and a segment**, so old deep links land somewhere meaningful; `go(tab,{seg})` sets it. A plain tab tap stays on whatever segment the reader last used.
-- **Practice** - Clients / Rooms / Supervision / Business analytics / **Reports, last** (Sep 2026: the first three are places you go to *do* something, the last two are where you go to read and to produce something, so they stay together at the end rather than splitting the doing screens). The last two carry the `premium` segment class and put `.bizA` on the panel - they are the parts of Practice this practice pays extra for. `supervisionPanel()` and `rawPanel()` are panels, not views: they are mounted whole so their inner sub-tabs keep working. Supervision's own sub-tabs are Log / Peer / **CPD** / **Supervising** (only with `feat("supervising")`) / Insights.
+- **Practice** - Clients / Rooms / Supervision / Business analytics / **Reports, last** (Sep 2026: the first three are places you go to *do* something, the last two are where you go to read and to produce something, so they stay together at the end rather than splitting the doing screens). `supervisionPanel()` and `rawPanel()` are panels, not views: they are mounted whole so their inner sub-tabs keep working. Supervision's own sub-tabs are Log / Peer / **CPD** / **Supervising** (only with `feat("supervising")`) / Insights.
 - **Money** - Overview / Costs & income / Table.
 - **Tax** - Now / Estimate / Pot & payments / Per year / Making Tax Digital (renamed from "Quarterly (MTD)", Sep 2026). **Now** is the default (`taxSeg`) and the only screen most of the year: the standing disclaimer, any live seasonal moments, then three numbers - on track to owe (`taxLiability`), keep in your pot (`taxPot`), next payment (`nextTaxPayment`) - each tapping through to the screen that owns its detail. It **summarises, never replaces**: the pot *summary* card moved off Estimate onto it, so **Estimate** now carries the take-home, the basis and the by-year table, while everything about paying - the buffer, the balance, every due date, and what HMRC actually assessed - still lives on **Pot & payments**, so no figure appears twice with two different explanations behind it. **Per year** is "things set per tax year" (renamed from "Allowances" in T6 - student loan and region aren't allowances): one year strip at the top governs every card below it (`taxYearStripStatus`), then student loan, then use of home. Region is *not* here - it moved to Settings.- The old `income` feature flag became `money` + `tax`; `normalize()` carries `income:false` across to both rather than switching a hidden tab back on.
 
@@ -945,14 +791,13 @@ npm run testdata             # regenerate the eight (deterministic - same bytes 
 npm run test:review          # Trends + Tax over all eight, invariants asserted, exits non-zero
 npm run test:tax             # tests/tax-tests.js in a headless browser instead of by hand
 npm run test:behaviour       # opens the sheets, clicks Save, asserts what landed in S
-npm run test:reports         # the report engine, the gate and the screen, over all eight
-npm run test:rent            # room rent: rhythms, date ranges, the ledger, and the ungated card
+npm run test:reports         # the report engine and the screen, over all eight
+npm run test:rent            # room rent: rhythms, date ranges and the ledger
 npm run test:supervising     # supervision given: kept out of Form 3A, the ratio, reports and client
                              #   analytics; still billed and diarised; per-session lengths; the forms
 npm run test:payer           # who pays: the payer field and its choke point, the Unpaid worklist
                              #   and its badge, the money analytics' readiness, the organisation
                              #   documents and batching, and employment income stacked under profit
-npm run test:tiers           # the Pro / tax-year gate matrix, the mask, and the migration defaults
 npm run test:pins            # pinning an analytic to Home: the registry, the cap, the picker,
                              #   and that Home's copy of a card is identical to Trends'
 npm run test:projection      # the year-end projection: the run rate against the tax engine's own,
@@ -1116,8 +961,7 @@ to Apple Calendar or Outlook. Nothing was added to `GroundWorkNativePlugin.swift
 - **Both windows count forward from TODAY, never from the month being browsed**, and the card
   prints the dates under the buttons. Somebody three months ahead looking at next spring has not
   asked to put next spring in their diary.
-- **Ungated, and permanently so** - it is an export of the therapist's own records, which is the
-  same rule that keeps `commit`/`exportJSON`/`importJSON` out of `plusLocked()`.
+- **Always available** - it is an export of the therapist's own records.
 - `renderCal()` gained this screen's **first info dot**, so it gained a `wireInfo(body)` call with
   it. The guidance test walks `APP_MAP` segments and the calendar is a view toggle rather than a
   segment, so that dot is asserted in `check-behaviour.mjs` instead.
@@ -1214,7 +1058,7 @@ Five lists grow with the practice - Practice › Clients, Practice › Trends (a
 - Sessions › Unpaid and › Incomplete stay whole - they are worklists to clear, not history to browse.
 
 ## Practice analytics - the Trends engine (Sep 2026)
-Twenty analytics live behind **Practice › Trends**, computed by a block of **pure functions** (`ana*`) that read `S` and `today()`, return a plain object and write nothing. Same contract as the tax engine: callable from a console, never gated (`plusLocked("trends")` decides what the *view* renders, not what the engine computes).
+Twenty analytics live behind **Practice › Trends**, computed by a block of **pure functions** (`ana*`) that read `S` and `today()`, return a plain object and write nothing. Same contract as the tax engine: callable from a console.
 
 Three rules every one of them follows - a wrong figure here is worse than no figure:
 - **Never invent a trend from nothing.** Each returns `{ready:false, need:"<what is missing>"}` and the view prints that sentence instead of a chart (`anaWaiting`). Twenty-four weeks of zero is not a seasonal pattern.
@@ -1254,22 +1098,8 @@ row. `settings.homePins` holds the keys.
 - **`homePins()` repairs on read, like `homeOrder()`** - a key this build does not have is dropped,
   so an old backup can never put a card on Home that no longer exists. In settings rather than
   localStorage (so a pin travels in a backup), and nothing is stored while nothing is pinned.
-- **`plusLocked("trends")` or `feat("trends")` off ⇒ `pinBtn()` returns nothing and the Home block
-  is empty.** A control that pins a card the reader cannot open is not a control; the locked view's
-  free funnel is a shopfront, not a pinnable card.
-- **Behind the gate the invitation still appears, at the FOOT of Home** (`homePinLockedHTML()`,
-  Sep 2026). Trends under the gate is a sneak peek rather than a wall, so the screen a locked
-  reader opens every morning must not be the one place that says nothing about it. Four rules,
-  each borrowed from a neighbour: it renders **outside `HOME_CARDS`** and last, so a card nobody
-  has paid for can neither sit above the reader's own figures nor take an arranged block's slot
-  (`homePinsBlock()` still returns `""` while the gate is down, and `_homeVisible` still has no
-  `pins` in it); **`feat("trends")` off shows nothing**, because switched off is a preference and
-  there is nothing to sell - the same split Money's projection tile makes; it obeys the **same
-  `ANA_PIN_PROMPT_MIN`** as the real invitation; and a **lapsed** subscriber with pins still
-  stored is told they are saved rather than watching them vanish. The button lands on Business
-  analytics with **no `focus`**, for the reason `goProjection()` does. `homePinSheet()` answers
-  the two states separately as well - switched off is a toast about the switch, locked opens the
-  paywall sheet.
+- **`feat("trends")` off ⇒ `pinBtn()` returns nothing and the Home block is empty.** A control
+  that pins a card the reader cannot open is not a control.
 - **Toggling from Trends repaints the buttons (`paintPins`), never redraws the section** - a pin
   tapped halfway down must not throw the reader back to the top. Home redraws itself with
   `keepScroll`, because the card being unpinned is the one on screen.
@@ -1333,19 +1163,8 @@ entry can be pinned to Home.
   screens, by two methods is exactly the drift this codebase keeps warning about, and
   `anaProjection()` is the one with three bases, profit before tax and its own tests. The tile now
   carries `anaProjection()`'s revenue and hands the reader over to the card that shows the working.
-  Three states, and the last two differ for the reason `feat()` and `plusLocked()` always differ:
-  - **Locked** is a billing state, so the therapist's **own figure is shown blurred** (`.blurfig`)
-    with a `tierTagHTML` chip and the way in beside it. Blurred, never replaced and never invented:
-    same posture as the sneak peek, which shows real figures from this practice. The number is
-    `aria-hidden` and the tile carries the honest label - a screen reader reading out the very
-    figure the design is withholding is the worst of both. It is a shopfront, not a secret
-    (`docs/monetisation.md` §5.4). The locked money **peek row names the projection first**, so the
-    promise the blurred tile makes is kept on the screen it lands on.
-  - **Switched off** is a preference the reader set, so there is nothing to sell: no tile and no
-    tease, and the slot goes back to being a fact ("Last month, in full").
-  - `goProjection()` lands a locked reader on Business analytics **with no `focus`** - under the
-    gate that screen is the sneak peek and the card is not rendered, so focusing its id would
-    scroll nowhere in particular.
+  **Switched off** (`feat("trends")`), the tile goes and the slot goes back to being a fact
+  ("Last month, in full").
 - **Removing that projection took its comparison with it.** "vs last month" was *projected month
   against whole last month*; with no projection the honest replacement is month-to-date against
   **the same span of last month** (`mtdLast`/`deltaTD`), clamped so the 31st compares against the
@@ -1390,10 +1209,8 @@ sections and gets one page — client hours, the in-person share, supervision an
 — to print, save as a PDF, or hand over as a spreadsheet. Gated on `feat("reports")` and in
 `PLUS_FEATURES`. Strategy and where this is going: `docs/institutional-partnerships-2026-09.md`.
 
-- **The engine is pure and ungated**, the same contract as `ana*` and the tax engine.
-  `reportBuild(spec)` reads `S` and `today()`, returns a plain object and writes nothing;
-  `plusLocked("reports")` decides what the **view** renders. `npm run test:reports` asserts
-  that a locked build still computes and that a locked screen prints no figure.
+- **The engine is pure**, the same contract as `ana*` and the tax engine.
+  `reportBuild(spec)` reads `S` and `today()`, returns a plain object and writes nothing.
 - **One shape, two renderers.** Every `REPORT_SECTIONS[k].build(ctx)` returns the same
   `{title, kpis, work, table, note, decl}` block, and `reportBlockHTML(b, doc)` draws it for
   the screen *and* for paper. Same rule as `mtdRows()` and `backupPayload()`, for the same
@@ -1478,183 +1295,20 @@ No new gating layer - this only decides which existing `feat()` flags start off 
 - **`accreditation` and `peer` are excluded from the simple preset** - `stepCPD` asks about both directly, and an answered question beats a default. Peer is never offered by a milestone: whether someone attends peer supervision is a fact about their practice, not something a session count can infer. `startSetup` unticks `peer` for a fresh install only (normalize leaves it absent = on, so existing installs keep it).
 - `revealCheck()` runs from `commit()` **after** the write, never before - an accepted nudge commits again and must not interleave with the save that triggered it. One offer per save; the key goes into `shown` whether accepted or declined, so nothing is ever asked twice.
 
-## GroundWork Pro & the UK tax year packages - the paywall (reworked Sep 2026)
-
-Two things are sold, and they are different shapes: **GroundWork Pro**, one **monthly**
-subscription, and a **one-off purchase per UK tax year**, which is what calculates tax. **The web
-build is ungated** - Phase 1 keeps the PWA free as the shopfront. Full design and the decisions
-behind it in **`docs/monetisation.md`**.
-
-**This replaced a two-tier ladder** (GroundWork Plus in chrome, GroundWork Pro in gold, both
-annual). Anything written before Sep 2026 that says "Plus" means Pro; anything that says the tax
-bundle is part of Pro is out of date. Chrome (`--tier2-*`) is retired and **gold is the one paid
-accent** - Business analytics, every lock card, the tab accent, the masks and the splash mark.
-
-- **GroundWork Pro** (`FEATURE_TIER`): `trends`, `finances`, `accreditation`, `notesSync`. Nothing
-  in it depends on where the reader pays tax, which is what makes it sellable outside the UK.
-- **A tax year package**: every computed tax figure for that year **and every earlier year**, plus
-  that year's MTD export. **It requires Pro.**
-
-### The three rules the code depends on
-
-- **The gate never touches the data plane.** Logging, receipts, and every import/export/backup path
-  stay free permanently - a paywall must never sit between a therapist and her own records (also UK
-  GDPR portability). `check-drift.mjs` asserts `commit()`, `exportJSON()`, `importJSON()` and
-  `importFromText()` call neither `plusLocked()` nor `taxYearPaid()`.
-- **Three axes, never collapsed.** `feat(k)` is a preference the user set; `plusLocked(k)` is a
-  billing state; `taxYearLocked(ty)` is a *different* billing state, per year. Overloading `feat`
-  would drop paid tabs out of `visibleTabs()` entirely, leaving nothing to sell from.
-- **The gate stays out of the engine.** `tyNet`, `taxForYear`, `taxLiability`, `taxPot`,
-  `taxSchedule`, `taxTimeline`, `mtdQuarters`, `mtdExport` and `ledgerBetween` are pure and ungated
-  - `tests/tax-tests.js` calls them directly. Gate the *button*, never the function.
-  `check-drift.mjs` asserts this for both gates; a tax test failing because of the paywall means it
-  has been put in the wrong layer.
-
-### The entitlement: two caches, two lifetimes
-
-- **`tt_plus` and `tt_taxpack` in localStorage, never in `S`** - same rule as `tt_lock`. `S` travels
-  in backups, so an entitlement in it would ride a `.json` onto another phone. **Two keys, not one
-  object:** a subscription lapses and `plusClear()` wipes its record, while a non-consumable is
-  owned for good; in one record a lapse would delete purchases Apple still considers owned.
-- **`tt_taxpack.through` is a single tax year and it is the whole model** - every year at or below it
-  is unlocked. `YYYY-YY` is fixed-width with an incrementing lead, so a plain string compare orders
-  them. **`taxPackGrant()` is the only writer and it takes the max**: a non-consumable cannot be
-  re-issued, so a write that lowered the watermark is money taken for something the reader then does
-  not have. That one rule makes an out-of-order restore, a partial StoreKit refresh and the legacy
-  grant all safe without any of them knowing the others exist.
-- **`taxYearPaid(ty)` is Pro AND the year, in that order**, and Pro being a prerequisite is
-  load-bearing: Costs & other income is in Pro, and a tax figure worked out with no costs taken off
-  it is wrong every time. `taxLockReason()` returns `"sub"` / `"year"` / `"both"` - three answers,
-  because "you need Pro as well" and "you need the year" send a reader to different places.
-- **An entitlement with no `tier`, or on the withdrawn `"plus"` rung, is Pro.** `tierOf()` applies
-  it. There is no migration step and there must never be one - a default cannot half-run.
-- **A live legacy annual subscriber is granted tax years through their renewal date.** The Swift
-  reports `legacyTaxThrough` and it is **derived on every status call**, not written once, so it
-  survives a new phone. Without it, somebody paying today finds their figures masked on update.
-- **The legacy StoreKit product id sells Pro.** `…groundwork.plus.annual` says "plus" and entitles
-  everything, because that is what it has always done and an id can never be reused. Never
-  re-point it; `check-drift.mjs` fails if the mapping changes. The monthly product
-  (`…groundwork.pro.monthly`) is the one on sale, in the **same subscription group**.
-- **Tax years are non-consumables**, id `…groundwork.taxyear.<start year>` (so `.2026` is 2026-27).
-  `check-drift.mjs` asserts the prefix matches between the Swift and the JS - a change to it orphans
-  every purchase already made, silently.
-- **`plusActive()` and `taxYearPaid()` are synchronous** (called from render paths) and every
-  failure path **fails open**. `PLUS_EXPIRY_GRACE_DAYS` (7) covers a renewal not yet verified. The
-  one place fail-open cannot apply is an unreadable `tt_taxpack` - no year is named, so there is
-  nothing to open to; the remedy is the **Restore purchases** button on every year sheet.
-- **`window.GWPlusNative` is the only seam to StoreKit.** `plusStatus` answers for both axes in one
-  round trip, so a refresh can never leave one cache stale against the other.
-
-### The tax mask - "not calculated", not "blurred"
-
-**The Tax tab opens for everybody and must never become a locked view again.** It used to render a
-card describing four screens nobody had seen, which is a poor advert for figures worked out from the
-reader's own records - and the tab holds their own settings besides. What is bought is the
-*calculation*, so the whole tab walks and only computed figures are masked.
-
-- **`taxMaskHTML` / `taxMaskCard` compute nothing.** `.blurfig` on Money › Overview computes a real
-  figure and blurs it, which is right there because that figure is the practice's own history. Here
-  the view **must not call the engine** for a locked year where the call exists only to produce the
-  masked figure - so "needs the tax year to calculate this" is literally true, nothing is left in
-  the DOM to read, and the most expensive render in the app costs nothing for a reader who cannot
-  see it. `npm run test:tiers` asserts no `£` figure and no `.blurfig` appears on a locked Tax tab,
-  which is the test that fails if somebody reimplements this as a blur.
-- **The mask covers tax the app computed, never money the practice recorded.** Masked:
-  `taxLiability`, `taxPot`, `taxSchedule`/`nextTaxPayment`/`taxTimeline` amounts,
-  `monthlyTakeHome`, and the app's own estimate beside what HMRC assessed. Never masked: billed,
-  received, overdue, session counts, **`tyNet` (the Net column - that is profit, not tax)**, the MTD
-  quarter figures, **due dates** (when money leaves the account is not a calculation, and a date the
-  reader cannot see could cost them a penalty), and anything the therapist typed in.
-- **It is drawn in the SHAPE of the missing figure - `£•,•••`, or `••%` where a percentage belongs -
-  never as a badge reading "Locked"** (Sep 2026). Every mask used to be a gold pill with a padlock
-  and that word in it, so the Estimate table alone carried five of them and the tab read as a
-  sales pitch repeated once per figure rather than as one screen waiting on one purchase. The dots
-  say the same thing in the reader's own terms, and the explaining is left where it was already
-  being done properly: the gate card at the top of the screen, the `aria-label`, and the tap.
-  `TAX_MASK_SHAPES` holds the two shapes and `taxMaskHTML(ty, cls, shape)` takes the key - **a
-  percentage masked as `£•,•••` is a different claim**, which is why the pot's rate KPI passes
-  `"pct"`. Nothing computes anything either way, and that is the part that must never move.
-  - **`.taxmask` sets `font:inherit`, and that is load-bearing twice.** The mask takes the size and
-    weight of the figure it stands in for, so a row cannot jump when the year is unlocked (`.big`
-    now only keeps the vertical rhythm, it no longer guesses at a headline's size); and it must put
-    `-webkit-text-fill-color` back to `currentColor`, because `.nowcard .nv` and `.kpi .v` paint
-    their numbers with a clipped gradient over a **transparent fill**, which inherits straight
-    through and would render the dots invisible.
-  - **A line that is not standing in for a figure does not get a mask.** The MTD export note is a
-    sentence about a *file*, with every quarter figure already on the screen above it, so it is a
-    plain muted line with a lock glyph - the export buttons themselves already open the year's
-    sheet.
-- **Unlike `.blurfig` it is not `aria-hidden`** - there is no number being withheld, only a state,
-  and the state is announced. The label beside it stays honest and unmasked.
-- **One mask per row**: a breakdown line under a masked total says "not calculated" in words, or a
-  single row carries four masked figures and says nothing more for it.
-- **Tax › Now short-circuits before any engine call**, and seasonal moments are not raised for a
-  locked year - every one of them quotes an amount and `taxMoments()` reaches `taxPot()` to build
-  them, so a moment is the one place a masked figure would leak out in a sentence.
-- **Pot & payments masks per row by the tax year the money BELONGS to, never by the due date** - one
-  31 January is usually two years' money, which is the whole reason `taxTimeline()` assembles by due
-  date. Its buffer and balance stay editable, and entering what HMRC assessed is never locked.
-- **Tax › Per year is untouched.** Student loan, region and use of home are inputs, not
-  calculations. Entering your own circumstances is never behind a paywall.
-- **MTD quarter figures stay visible; the export file is what the year buys.** The figures are the
-  practice's own money added up and are on Money either way; what MTD needs is a *file* with a
-  digital link (`docs/tax-positioning-2026-09.md`). A judgement call, documented in
-  `docs/monetisation.md` §5.4 - change it deliberately, don't drift into it.
-
-### Pro is never sold on tax
-
-The one way this design could take money unfairly is somebody subscribing to Pro in January
-expecting a tax figure. So the exclusion is **stated**, not merely not-claimed, everywhere money is
-asked for: `TIER_BLURB.pro`, the `.taxsep` panel on `openPlusSheet()` (full width, above the fold,
-not small print), the Settings card's tax line - **present even when nothing has been bought**,
-because "No tax year bought yet" is what prevents the misunderstanding - `infoDef("tax-packages")`,
-and `openTaxPackSheet()`'s two numbered steps with Pro first. `npm run test:tiers` asserts the
-sentence is on the sheet and that no withdrawn tier is named on it.
-
-- **`npm run test:tiers`** (`scripts/check-tiers.mjs`) is 57 assertions in a real browser: the free/
-  Pro/tax-year matrix, the three lock reasons, the watermark refusing to go down, a lapse leaving
-  the years owned, the withdrawn tier reading as Pro, the Tax tab opening, the masks, the
-  mis-selling sentence and the two-step year sheet. The matrix is written out from
-  `docs/monetisation.md` §§2-3, never read back from `FEATURE_TIER` - a test that read the table it
-  is checking would assert nothing.
-
-Gated: `trends`, `finances`, `accreditation`, `notesSync` (**Pro**) - `FEATURE_TIER`. `tax` and
-`mtd` are **deliberately absent from that table**, and their absence is load-bearing: they are
-answered by `taxYearPaid()`, and `plusLocked()` has to say "not locked" for them so nothing can
-route a tax lock into the subscription sheet. **`palettes` was dropped in Sep 2026** when colour
-schemes were switched off entirely; `paletteLocked()` is now a constant `false`, kept rather than
-deleted because the picker and the wizard step still call it.
-
-- **Trends is a sneak peek, not a wall.** `renderMetrics()` computes the retention funnel first and
-  only then branches on `plusLocked("trends")`: under the gate the funnel renders **in full on real
-  numbers**, and the other three sections are named underneath with **one real figure each from this
-  practice** (`.peekrow` / `.peekfig`). The lock is a `return` partway through the function, not a
-  mode. **Deliberately not extended to Tax** - a partial tax figure is a wrong tax figure, and the
-  mask is the opposite move: it shows nothing rather than something incomplete.
-- **What a room costs is never gated** (Sep 2026) - `roomRentCard()` renders beside `roomFeesCard()`
-  before the lock on Money › Costs & income.
-- **Every lock and mask paints from six local variables** (`--tg1`..`--tg4`, `--tgglow`, `--tgink`)
-  set by `.tier-pro`, rather than naming the ramp. That indirection is kept at one rung because it
-  is what made the two-tier build possible in one pass and a second paid colour would then be a
-  class rather than a sweep. The ring is a `::before` rather than a gradient border, so the card's
-  own fill and shadow are untouched (it dates from when `.card` was translucent glass; cards are
-  solid since Sep 2026). `--tier3-ink` is the only member of the ramp redefined for dark, because it is the only
-  one used as **text** - check any change at 13px on a real screen, not in a swatch.
-- **The launch screen wears the subscription, not the purchases.** A pre-paint script in `<head>`
-  reads `tt_plus` and stamps `data-plus="pro"` on `<html>`, so a subscriber's splash never starts
-  plain and changes its mind; `applyPlusChrome()` keeps it honest after a purchase, a restore or a
-  lapse. Tax years are deliberately unmarked - the splash marks who you are, not what you have
-  bought, and a mark that changed every April would read as a fault.
-- **Gifts and comps go through Apple's offer codes on iOS** (`plusRedeem`), not home-grown keys.
-  Signed licences (`scripts/issue-licence.mjs`, ECDSA P-256) are for the web and anything Apple
-  cannot reach; **`--tax-through` grants tax years separately from the subscription**, deliberately,
-  because comping the tax engine is the thing with the April rates work behind it. `PLUS_PUBKEY` is
-  `null` until `--keygen` runs - **the private key must never enter this repo.**
-- **Testing locked states in a browser:** `localStorage.tt_plus_gate = "on"`. It switches both gates
-  on and can never unlock.
-Free: everything else, including `receipts`, the spreadsheet import (it is the switching-cost
-remover - gate it and nobody ever reaches the paywall), encrypted/automatic backups, and the whole
-shape of the Tax tab.
+## No paywall (removed Dec 2026)
+GroundWork Pro and the per-tax-year packages were **removed entirely** when development went
+web-first for Charlotte. The web build was never gated anyway (the gate only switched on inside
+the iOS app), so nothing changed on her screen. Gone: `FEATURE_TIER`, `plusLocked()`,
+`taxYearPaid()`/`taxYearLocked()`, both paywall sheets, the tax masks, the Trends sneak peek, the
+blurred projection tile, the locked Home invitation, the Settings "What you are paying for" card,
+the signed-licence code, the gold "premium" accents, the splash's Pro mark, the native StoreKit
+block, `scripts/check-tiers.mjs`, `scripts/issue-licence.mjs` and
+`scripts/render-paywall-screenshot.mjs`.
+- **Every feature is simply on or off by `feat(k)`.** Don't reintroduce a second "is it paid"
+  axis for Charlotte.
+- `docs/monetisation.md` describes the removed design and is kept only as history.
+- The rule that outlives it: **nothing may stand between the therapist and her own records** -
+  logging, every export, backup and restore stay unconditional.
 
 ## Gamification (S.game)
 - **Streak**: any `commit()` call marks the current ISO week as active via `gameTouch()`.
@@ -1716,7 +1370,7 @@ view element, and `go(tab,opts)` calls it. Inside a view the segments are plain 
 | `VIEWS.sessions` | List (Upcoming / Unpaid / Incomplete / All) and Calendar; `renderUnpaid` and `renderIncomplete` are its bulk editors |
 | `VIEWS.practice` | Clients, Rooms, Supervision (`supervisionPanel()` - Log / Peer / CPD / Insights), Business analytics (`renderMetrics`) |
 | `VIEWS.money` | Overview, Costs & income (`roomFeesCard`, `roomRentCard`, `financeCards`), Table (`rawPanel()`) |
-| `VIEWS.tax` | Now (`drawNow`), Estimate, Pot & payments (`drawPayments`), Per year (`drawAllowances`), Making Tax Digital (`drawMTD`). Opens for everybody; computed figures mask per tax year - see the paywall section |
+| `VIEWS.tax` | Now (`drawNow`), Estimate, Pot & payments (`drawPayments`), Per year (`drawAllowances`), Making Tax Digital (`drawMTD`) |
 | `VIEWS.settings` | The six collapsible groups; `retentionCardHTML()`, `basisCardHTML()`, `taxRegionCardHTML()` are cards inside it |
 | `appMapSheet()` | "Where everything is" - every tab, segment and Settings group as a link |
 | `appJobsSheet()` | "What to do, and how often" - the weekly-to-yearly job list, its own sheet off Search & help |

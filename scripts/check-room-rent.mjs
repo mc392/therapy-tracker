@@ -1,4 +1,4 @@
-/* Room rent: the rhythm, the date range, and the gate it is no longer behind.
+/* Room rent: the rhythm and the date range.
  *
  *   npm run test:rent
  *
@@ -8,15 +8,13 @@
  *   the therapist pays weekly understates a year by a factor of four, and one that never stops
  *   keeps billing a room she gave up. Neither shows up as an error anywhere.
  *
- *   Three properties are asserted, and all three are rules from CLAUDE.md rather than readings
+ *   Two properties are asserted, and both are rules from CLAUDE.md rather than readings
  *   taken off the functions:
  *     1. An AMOUNT change never moves the day a charge lands on - that is what stops a
  *        correction shifting historical rent between tax years.
  *     2. A step with no `freq` and no `endDate` behaves exactly as it did before either field
  *        existed: monthly, from the first step's own day, for ever. Every rent ever entered is
  *        that shape, so this is the compatibility test.
- *     3. What a room costs is outside the Plus gate. Setting a room up for free and then being
- *        unable to see what it owes was the half-feature this replaced.
  *
  * Expectations are computed here from those rules (52 weeks in a year, the 15th is the 15th),
  * never pasted from what the app returned.
@@ -188,19 +186,6 @@ const results = await page.evaluate(async () => {
   ok("the end date is stored", S.roomRentHistory[0].endDate === "2026-08-31", S.roomRentHistory[0].endDate);
   ok("nothing is charged after it", !occ("2026-09-01", "2027-12-31").length);
   closeSheet(); await sleep(60);
-
-  /* ---- 12. what a room costs is NOT behind the Plus gate ---- */
-  setup([{ effectiveFrom: isoD(addDays(today(), -40)), amount: 500, freq: "monthly" }]);
-  try { localStorage.setItem("tt_plus_gate", "on"); } catch (e) {}
-  try { localStorage.removeItem("tt_plus"); } catch (e) {}
-  ok("the gate is on for this check", plusLocked("finances") === true);
-  moneySeg = "costs";
-  go("money"); await sleep(250);
-  const card = document.querySelector("#roomRentCard");
-  ok("the room rent card renders behind a locked ledger", !!card);
-  ok("…and its charges can still be ticked off", !!(card && card.querySelector("[data-pay]")));
-  ok("the ledger itself is still locked", !!document.querySelector('[data-plus="finances"]'));
-  try { localStorage.removeItem("tt_plus_gate"); } catch (e) {}
 
   return out;
 });
