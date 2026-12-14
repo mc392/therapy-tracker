@@ -14,8 +14,8 @@ const problems = [];
 const fail = (m) => problems.push(m);
 /* Web-first since Dec 2026 (package.json "groundwork.iosFrozen"). While the iOS wrapper is frozen,
    a seam it relies on going missing is reported but does not fail the check: the web app is the
-   product, and a frozen native layer must not block a change made for it. Sections 3b and 4 guard
-   the WEB app (the engine stays pure, one copy of index.html) and always fail. Turn the flag off
+   product, and a frozen native layer must not block a change made for it. Section 4 guards the
+   WEB app (one copy of index.html) and always fails. Turn the flag off
    and clear every warning before cutting another iOS build. */
 const IOS_FROZEN = JSON.parse(readFileSync("package.json", "utf8")).groundwork?.iosFrozen === true;
 const iosWarnings = [];
@@ -53,22 +53,7 @@ const SEAMS = [
   ["async function importFromText(", "the records folder restores through this - importJSON() minus the file input"],
   ["function markBackedUp(",    "an iCloud records folder answers the manual-backup nag through this"],
   ["function sheetPromise(",    "every question the records folder asks is one of these"],
-  ["function encPromptSetup(",  "offered after restoring an encrypted folder file onto a phone with no passphrase"],
-  /* GroundWork Plus: the native StoreKit block refreshes the shared entitlement cache by name.
-     Rename one of these and the PWA carries on perfectly while purchases stop working on iOS. */
-  ["function plusActive(",      "the entitlement gate every locked view asks"],
-  ["function plusTier(",        "which tier this device holds - the whole two-tier gate resolves through it"],
-  ["const FEATURE_TIER=",       "the feature→tier split; the one place that decides what the subscription buys"],
-  ["function taxYearPaid(",     "the tax year gate - Pro plus that year, and the one place both are required together"],
-  ["function taxPackThrough(",  "the tax year watermark every masked figure is decided by"],
-  ["function taxPackGrant(",    "the only writer of the watermark, and the only thing stopping a purchase being lost"],
-  ["const TAX_PACK_KEY=",       "the tax year cache, deliberately separate from tt_plus so a lapse cannot wipe a non-consumable"],
-  ["function plusRead(",        "the native StoreKit block reads the cache through this"],
-  ["function plusWrite(",       "the native StoreKit block writes the cache through this"],
-  ["function plusClear(",       "how a lapsed subscription clears the cache"],
-  ["function openPlusSheet(",   "the one paywall; every lock card and the Settings row open it"],
-  ["window.GWPlusNative",       "the only seam between shared code and StoreKit - shared code never calls Capacitor directly"],
-  ["GW-LICENCE-PUBKEY",         "the marker scripts/issue-licence.mjs --keygen patches the public key into"]
+  ["function encPromptSetup(",  "offered after restoring an encrypted folder file onto a phone with no passphrase"]
 ];
 for (const [needle, why] of SEAMS)
   if (!html.includes(needle)) iosFail(`index.html no longer contains \`${needle}\` - ${why}`);
@@ -188,87 +173,12 @@ if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
     iosFail("index.html no longer defines haptic() - the native method has nothing calling it");
 }
 
-/* GroundWork Plus / Pro: the same silent-failure shape as the records folder above, and now
-   across two products. A method the web layer calls that the plugin does not declare rejects at
-   runtime, on a phone, and the paywall just says the subscription is unavailable. */
-const PLUS_CALLS = ["plusProducts", "plusStatus", "plusPurchase", "taxPurchase", "plusRestore",
-                    "plusRedeem", "plusManage"];
-if (existsSync("ios/App/App/GroundWorkNativePlugin.swift")) {
-  const plugin = readFileSync("ios/App/App/GroundWorkNativePlugin.swift", "utf8");
-  for (const m of PLUS_CALLS) {
-    if (!plugin.includes(`CAPPluginMethod(name: "${m}"`))
-      iosFail(`GroundWorkNativePlugin does not declare \`${m}\` - StoreKit would reject the call at runtime and the paywall would report the subscription unavailable`);
-    if (!plugin.includes(`@objc func ${m}(`))
-      iosFail(`GroundWorkNativePlugin declares \`${m}\` but does not implement it`);
-    if (!html.includes(`GW.${m}(`))
-      iosFail(`index.html no longer calls \`GW.${m}()\` - the native subscription bridge has a method nothing reaches`);
-  }
-  /* The one that costs real money if it rots: the ORIGINAL product id has always entitled
-     everything, so it must keep mapping to the top tier. Re-pointing it at the cheaper one would
-     take the tax engine off every existing subscriber, silently, on update. */
-  const legacy = plugin.split("\n").find((l) => l.includes("groundwork.plus.annual"));
-  if (!legacy) iosFail("the original subscription product id has gone from GroundWorkNativePlugin - an id can never be reused, and every existing subscriber holds that one");
-  else if (!/"pro(\.legacy)?"\s*:/.test(legacy))
-    iosFail("the original product id no longer maps to the `pro` tier - every existing subscriber bought everything, and pointing that id at anything smaller takes features off them on update");
-  /* The tax years are sold as non-consumables and the id prefix is what the year is parsed out of
-     at both ends. A change to it orphans every purchase already made, silently: the store still
-     owns them, and the app stops recognising them. */
-  if (!plugin.includes('taxYearPrefix = "uk.co.charlottebloortherapy.groundwork.taxyear."'))
-    iosFail("the tax year product id prefix has changed - every tax year already bought would stop being recognised, and the purchases cannot be re-issued");
-  if (!html.includes('TAX_PACK_PREFIX="uk.co.charlottebloortherapy.groundwork.taxyear."'))
-    iosFail("index.html's tax year product id prefix no longer matches the Swift one - the two halves would disagree about what a purchase was for");
-}
-
 if (!html.includes("Native iOS shell (Capacitor)"))
   iosFail("the native iOS block has gone from index.html");
 if (!html.includes("CAP.isNativePlatform && CAP.isNativePlatform()"))
   iosFail("the native block's isNativePlatform() guard is missing - it would now run in the browser too");
 if (!html.includes('window.Capacitor.isNativePlatform()')) 
   iosFail("the service worker registration no longer skips the native shell");
-
-/* ---- 3b. The paywall stayed in the layer it belongs in ----
-   docs/monetisation.md §2: the gate lives in views and buttons only. Two ways that can rot,
-   both silent - the tax engine would still be correct and the tests would still pass, but a
-   lapsed subscriber would lose access to their own records, or a tax test would start failing
-   for a reason that has nothing to do with tax. */
-const ENGINE_MUST_BE_PURE = [
-  "function tyNet(", "function taxLiability(", "function mtdQuarters(",
-  "function mtdExport(", "function ledgerBetween(", "function taxForYear(",
-  "function taxPot(", "function taxSchedule(", "function taxTimeline(",
-  /* ukTax gained employment-income stacking in Sep 2026 and reads settings for it, exactly as it
-     already reads the region and the loan plan. It is still called straight from
-     tests/tax-tests.js, so it is still held to the same rule. */
-  "function ukTax(", "function ukBands("
-];
-for (const fn of ENGINE_MUST_BE_PURE) {
-  const at = html.indexOf(fn);
-  if (at < 0) { fail(`index.html no longer contains \`${fn}\` - the drift check cannot see the engine`); continue; }
-  // the function body, near enough: up to the next top-level `\nfunction `
-  const end = html.indexOf("\nfunction ", at + fn.length);
-  const body = html.slice(at, end < 0 ? html.length : end);
-  if (body.includes("plusLocked("))
-    fail(`${fn} calls plusLocked() - the paywall belongs in the view layer, not the tax engine (tests/tax-tests.js calls this directly)`);
-  /* Same rule, second axis. A tax year is bought per year, and putting that test inside the engine
-     would mean tests/tax-tests.js started depending on what this device has paid for. The view
-     decides whether to CALL the engine; the engine never decides whether to answer. */
-  if (body.includes("taxYearPaid(") || body.includes("taxYearLocked("))
-    fail(`${fn} calls taxYearPaid()/taxYearLocked() - the tax year gate belongs in the view layer, not the engine`);
-}
-const DATA_PLANE = ["async function commit(", "async function exportJSON(", "function importJSON(",
-  "async function importFromText(",
-  /* Who pays for a client's work decides whether the app asks for money at all. A billing state
-     reaching into it would mean a lapsed subscriber's salaried caseload turning back into a list
-     of debts she does not owe. */
-  "function sessionEarns(", "function payerOf("];
-for (const fn of DATA_PLANE) {
-  const at = html.indexOf(fn);
-  if (at < 0) { fail(`index.html no longer contains \`${fn}\``); continue; }
-  const end = html.indexOf("\nfunction ", at + fn.length);
-  const body = html.slice(at, end < 0 ? html.length : end);
-  for (const gate of ["plusLocked(", "taxYearPaid(", "taxYearLocked("])
-    if (body.includes(gate))
-      fail(`${fn} calls ${gate}) - a paywall must never sit between a therapist and her own records`);
-}
 
 /* ---- 4. Nothing has committed a second copy of the app ---- */
 let tracked = "";

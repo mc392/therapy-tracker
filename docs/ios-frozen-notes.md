@@ -5,6 +5,11 @@ change to the web app while `package.json` `"groundwork.iosFrozen"` is `true`.**
 before reviving the iOS build: set the flag to `false`, run `npm run check`, and fix every
 warning it printed while frozen. Full mechanics are in `docs/ios-native.md`.
 
+**Also removed since the freeze (Dec 2026): the paywall.** The JS half of StoreKit (`window.GWPlusNative`)
+was deleted from `index.html` with the rest of GroundWork Pro. The Swift methods (`plusStatus`,
+`plusPurchase`, `taxPurchase`, ...) are still in `GroundWorkNativePlugin.swift` with nothing calling
+them. Remove them, or rebuild the JS side, before any future iOS release.
+
 ## Native iOS wrapper (Capacitor, added Aug 2026)
 
 > **Pushing to GitHub updates the website, not the iPhone app.** The web app deploys to

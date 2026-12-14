@@ -1,4 +1,4 @@
-/* Practice > Reports: the engine, the gate and the screen.
+/* Practice > Reports: the engine and the screen.
  *
  *   npm run test:reports        (needs: npm i --no-save playwright)
  *
@@ -283,24 +283,6 @@ function inPage(state) {
     if (!lines.some((l) => l.indexOf("Client hours," + want) >= 0)) no("csv.parity", `client hours ${want} is not in the CSV`);
     else ok("csv.parity", "the CSV carries the same client-hours figure as the document");
   }
-
-  /* ---- 11. the gate is in the view, never the engine ---- */
-  try {
-    localStorage.setItem("tt_plus_gate", "on");
-    if (!plusLocked("reports")) no("gate.on", "tt_plus_gate=on did not lock reports");
-    else {
-      let threw = null;
-      try { reportBuild(reportSpecFrom(reportTemplate("bacp-3a"))); } catch (e) { threw = e && e.message; }
-      if (threw) no("gate.engine", "reportBuild threw while locked — the paywall is in the engine: " + threw);
-      else ok("gate.engine", "reportBuild still works while locked — the gate is in the view only");
-      const host = document.createElement("div");
-      renderReports(host);
-      if (host.querySelectorAll("[data-plus]").length === 0) no("gate.view", "a locked Reports screen showed no lock card");
-      else if (host.innerHTML.indexOf("Client hours") >= 0) no("gate.view", "a locked Reports screen printed a real figure");
-      else ok("gate.view", "a locked Reports screen shows the lock and no figures");
-    }
-    localStorage.removeItem("tt_plus_gate");
-  } catch (e) { out.errors.push("gate check threw: " + (e && e.message)); }
 
   /* ---- 12. the screen renders, and the buttons are wired ---- */
   try {

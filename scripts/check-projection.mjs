@@ -252,7 +252,6 @@ const results = await page.evaluate(async (env) => {
   {
     load(env.established);
     settings().features = settings().features || {}; settings().features.trends = true;
-    try { localStorage.removeItem("tt_plus_gate"); } catch (e) {}
     pracTab = "trends"; trendSeg = "money"; projBasis = "annual";
     go("practice", { seg: "trends" }); await sleep(200);
     const card = document.querySelector("#anaProjCard");
@@ -308,7 +307,7 @@ const results = await page.evaluate(async (env) => {
       money && /£\d/.test(money.textContent), money && money.textContent);
     trendSeg = "money";
 
-    /* The gate: this is a Business analytics card, so the free tier must not be shown the line. */
+    /* Switched off: this is a Business analytics card, so Home must not show the line. */
     go("home"); await sleep(150);
     settings().features.trends = false; tyMemoClear();
     go("home"); await sleep(200);
@@ -324,7 +323,6 @@ const results = await page.evaluate(async (env) => {
   {
     load(env.established);
     settings().features = settings().features || {}; settings().features.trends = true;
-    try { localStorage.removeItem("tt_plus_gate"); } catch (e) {}
     moneySeg = "overview"; projBasis = "annual";
     go("money", { seg: "overview" }); await sleep(250);
     const tile = document.querySelector("#mProj");
@@ -334,7 +332,6 @@ const results = await page.evaluate(async (env) => {
       tile && tile.querySelector(".v").textContent.trim() === gbp(p.modes[k].income),
       tile && tile.querySelector(".v").textContent);
     ok("…named for the year it projects", tile && tile.textContent.indexOf(curTaxYear()) >= 0, tile && tile.textContent);
-    ok("…and unblurred for someone who can open it", tile && !tile.querySelector(".blurfig"));
     /* Money must no longer work out a month projection of its own. */
     const fc = incomeForecast();
     ok("Money's own month projection is gone", fc.proj === undefined && fc.delta === undefined,
@@ -373,40 +370,11 @@ const results = await page.evaluate(async (env) => {
     ok("tapping the tile opens Business analytics on the card that owns the figure",
       pracTab === "trends" && trendSeg === "money" && !!document.querySelector("#anaProjCard"));
 
-    /* ---- locked: her own figure, blurred, with the way in beside it ---- */
-    try { localStorage.setItem("tt_plus_gate", "on"); localStorage.removeItem("tt_plus"); } catch (e) {}
-    go("money", { seg: "overview" }); await sleep(250);
-    const lt = document.querySelector("#mProj");
-    ok("behind the gate the tile is still there", !!lt);
-    const fig = lt && lt.querySelector(".blurfig");
-    ok("…with the figure blurred rather than replaced or invented", !!fig);
-    ok("…and it really is her own figure", fig && fig.textContent.trim() === gbp(p.modes[k].income), fig && fig.textContent);
-    ok("…actually blurred, not just class-named",
-      fig && /blur\(/.test(getComputedStyle(fig).filter), fig && getComputedStyle(fig).filter);
-    ok("…hidden from a screen reader, which would otherwise read out what is being withheld",
-      fig && fig.getAttribute("aria-hidden") === "true");
-    ok("…while the tile itself says plainly what it is",
-      lt && /Pro/.test(lt.getAttribute("aria-label") || ""), lt && lt.getAttribute("aria-label"));
-    /* Gold, because there is one subscription and everything paid wears its colour. This assertion
-       named the cheaper of two rungs until Sep 2026; the rung it named no longer exists. */
-    ok("…wearing the subscription's colour",
-      lt && lt.classList.contains("tier-pro") && !!lt.querySelector(".tiertag"), lt && lt.className);
-    ok("…and reachable from the keyboard, being a div playing a button",
-      lt && lt.getAttribute("role") === "button" && lt.getAttribute("tabindex") === "0");
-    const foot = document.querySelector("#mProjMore");
-    ok("…with the tease naming where to look", !!foot && /behind this/i.test(foot.textContent), foot && foot.textContent);
-    foot.click(); await sleep(300);
-    ok("…which lands on Business analytics' sneak peek, not on a wall",
-      pracTab === "trends" && !!document.querySelector(".peekrow") && !document.querySelector("#anaProjCard"));
-    ok("…where the money row keeps the promise the blurred tile made",
-      [...document.querySelectorAll(".peekrow")].some((r) => /where this year lands/i.test(r.textContent)));
-
-    /* ---- switched off: a preference, not a purchase, so nothing is being sold ---- */
-    try { localStorage.removeItem("tt_plus_gate"); } catch (e) {}
+    /* ---- switched off: a preference the reader set ---- */
     settings().features.trends = false; tyMemoClear();
     go("money", { seg: "overview" }); await sleep(250);
     ok("switched off, Money offers no projection tile at all", !document.querySelector("#mProj"));
-    ok("…and no upgrade tease either - there is nothing to sell", !document.querySelector("#mProjMore"));
+    ok("…and no link to a projection either", !document.querySelector("#mProjMore"));
     ok("…but the glance card still shows four figures",
       document.querySelectorAll(".card .kpis .kpi").length >= 4,
       document.querySelectorAll(".card .kpis .kpi").length);

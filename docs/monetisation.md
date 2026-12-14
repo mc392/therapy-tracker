@@ -1,3 +1,7 @@
+> **HISTORICAL - removed Dec 2026.** GroundWork Pro and the tax year packages were taken out of
+> the app when development went web-first for Charlotte. Nothing described below exists in the
+> code any more; this is kept only as a record of the design.
+
 # GroundWork monetisation plan
 
 *How GroundWork Pro and the UK tax year packages are defined, gated, sold and reviewed. Written
