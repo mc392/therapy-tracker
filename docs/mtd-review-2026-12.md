@@ -1,7 +1,12 @@
 # Review: Tax and Making Tax Digital, ready for Charlotte's first quarter (Dec 2026)
 
 A read of the Tax tab as Charlotte will use it, against HMRC's MTD for Income Tax rules as they
-stand in December 2026. Nothing has been changed yet; this lists what to fix and in what order.
+stand in December 2026.
+
+> **Status (14 Dec 2026):** findings 1–7 and the smaller wording issues are fixed on the
+> `claude/mtd-fixes` branch, with an in-app "Am I in Making Tax Digital?" guide for the start-year
+> question. Finding 8 is softened in the copy ("safest", "ask your accountant") and still worth
+> confirming with her accountant.
 
 ## The rules this was checked against
 
