@@ -241,6 +241,7 @@ S = {
   supervision: [],      // clinical supervision (counts toward the 1:6 ratio)
   peerSupervision: [],  // peer supervision (total hours only, never the ratio - added Aug 2026)
   cpd: [],              // CPD that is not supervision (v8) - {date, hours, kind, title, provider, notes}
+  personalTherapy: [],  // sessions with the practitioner's OWN therapist (v13) - {_id, date}, nothing else
   rateHistory: [],      // therapist fee history
   roomRateHistory: [],  // per-room per-session rate history
   roomRentHistory: [],  // per-room rent history - {location,effectiveFrom,amount,freq?,endDate?} (v9)
@@ -297,7 +298,8 @@ Key functions:
 - **`tyNet()` and `tyIncome()` are memoised** (`tyMemo`, cleared in `go()`, `commit()` and `normalize()`). Each walks every session and runs `ledgerBetween` twice; the Payments screen asks for several years at once and each year's schedule reaches into the year either side, so uncached the call count grows quadratically with history. Anything that mutates `S` outside those three entry points must call `tyMemoClear()`.
 
 ### Schema versioning
-`SCHEMA_VERSION` (currently `12`) is stamped on `S.meta.schemaVersion` and on every backup envelope. Unstamped data is treated as v1.
+`SCHEMA_VERSION` (currently `13`) is stamped on `S.meta.schemaVersion` and on every backup envelope. Unstamped data is treated as v1.
+- **v13 (Dec 2026)** added `S.personalTherapy` and `settings.personalTherapy`. A v12 build has no such array, so it would drop every date on a restore and save the loss back. See **My therapy** below. (T10's remaining fields move to v14.)
 - **v12 (Sep 2026)** records how long a session ran (`s.mins`) and that a client record is somebody the practitioner **supervises** (`client.kind:"supervisee"`, plus `client.mins`, their usual length). Nothing migrates: absent means a client, at the practice length. The bump is for the other direction: a v11 build has no `kind`, so every session of supervision *given* goes back to being a clinical hour - into Form 3A, the 1:6 ratio and every report - flattering the ratio in the direction that hides a problem; and it has no `mins`, so a 90-minute session reads as 50. See **Supervising others** below. T10's remaining fields are now v13.
 - **v11 (Sep 2026)** records **who pays** for a client's work (`client.payer`, `payerId`, `authorised`, plus `settings.payers` and `settings.defaultPayer`) and **pay from a job** (`settings.employmentYears`). Nothing migrates: absent means "the client pays me", which is what every record written before it meant. The bump is for the other direction and it matters twice. A v10 build has no payer field, so every salaried or placement session in a v11 backup turns back into a debt - back on the Unpaid worklist, back on its badge, back in the attention feed, with a Chase button over clients who were never billed. And a v10 build has no employment figure, so it puts the personal allowance and the whole basic-rate band back onto practice profit alone and shows a tax estimate thousands of pounds light - then saves both losses back. See **Who pays for the work** below.
 - **v10 (Sep 2026)** added `settings.reports` - the reports a therapist has built and saved, and which one is their default. A v10 backup can hold "CPCAB client log, everything so far, these nine sections, counted as one clinical hour each"; a v9 build has no such field, so it would drop every saved report and save that loss back. **Only the definitions are stored** - the figures are always rebuilt from the sessions, so an older build loses the saved report, never the data behind it.
@@ -685,7 +687,7 @@ Six collapsible `<details class="sgrp">` groups (**business / app** / data / rec
 
 ## Tabs (restructured Aug 2026)
 **Home · Sessions · Practice · Money · Tax.** `TAB_ALIAS` maps the old names (`clients`, `supervision`, `income`, `raw`) onto the new tab **and a segment**, so old deep links land somewhere meaningful; `go(tab,{seg})` sets it. A plain tab tap stays on whatever segment the reader last used.
-- **Practice** - Clients / Rooms / Supervision / Business analytics / **Reports, last** (Sep 2026: the first three are places you go to *do* something, the last two are where you go to read and to produce something, so they stay together at the end rather than splitting the doing screens). `supervisionPanel()` and `rawPanel()` are panels, not views: they are mounted whole so their inner sub-tabs keep working. Supervision's own sub-tabs are Log / Peer / **CPD** / **Supervising** (only with `feat("supervising")`) / Insights.
+- **Practice** - Clients / Rooms / Supervision / Business analytics / **Reports, last** (Sep 2026: the first three are places you go to *do* something, the last two are where you go to read and to produce something, so they stay together at the end rather than splitting the doing screens). `supervisionPanel()` and `rawPanel()` are panels, not views: they are mounted whole so their inner sub-tabs keep working. Supervision's own sub-tabs are Log / Peer / **CPD** / **Supervising** (only with `feat("supervising")`) / Insights. **My therapy** (Dec 2026) is a Practice segment of its own, straight after Supervision.
 - **Money** - Overview / Costs & income / Table.
 - **Tax** - Now / Estimate / Pot & payments / Per year / Making Tax Digital (renamed from "Quarterly (MTD)", Sep 2026). **Now** is the default (`taxSeg`) and the only screen most of the year: the standing disclaimer, any live seasonal moments, then three numbers - on track to owe (`taxLiability`), keep in your pot (`taxPot`), next payment (`nextTaxPayment`) - each tapping through to the screen that owns its detail. It **summarises, never replaces**: the pot *summary* card moved off Estimate onto it, so **Estimate** now carries the take-home, the basis and the by-year table, while everything about paying - the buffer, the balance, every due date, and what HMRC actually assessed - still lives on **Pot & payments**, so no figure appears twice with two different explanations behind it. **Per year** is "things set per tax year" (renamed from "Allowances" in T6 - student loan and region aren't allowances): one year strip at the top governs every card below it (`taxYearStripStatus`), then student loan, then use of home. Region is *not* here - it moved to Settings.- The old `income` feature flag became `money` + `tax`; `normalize()` carries `income:false` across to both rather than switching a hidden tab back on.
 
@@ -1276,6 +1278,28 @@ sections and gets one page — client hours, the in-person share, supervision an
 - The two `infoDef` topics are registered **with all the others, after `const INFO`**. Calling
   `infoDef()` from the report block would be a temporal dead zone and would throw at load — the
   same trap as `ATT_OK_PCT`.
+
+## My therapy - sessions with her own therapist (v13, Dec 2026)
+**Practice › My therapy**, its own segment directly after Supervision (`feat("mytherapy")`, absent =
+on). A date per session and nothing else - for the record. `myTherapyPanel()`, `ptForm()`,
+`ptBackfillSheet()`.
+- **Beside Supervision, never inside it, and it counts toward NOTHING** - not supervision, not the
+  1:6 ratio, not the CPD target, not a report. A sub-tab under Supervision or a CPD kind would say
+  otherwise. `CPD_KINDS.personal` (hours claimed as CPD) is a different thing and the two never read
+  each other. The dates do ride along in the supervision CSV as `personal therapy` rows, because
+  some courses ask to see them.
+- **Two prompts on the Home attention feed, from `ptPrompt()` (pure).** Until
+  `settings.personalTherapy.backfillDone`, a **backfill** card asks her to tick past dates on a
+  calendar - adding dates is NOT saying the past is done; only "That's everything" (the screen) or
+  the "that's all" box (the calendar sheet) ends it. After that, a **reminder** when nothing is
+  logged for `ptRemindAfter()` days: 1.5x the median gap of her last nine sessions, clamped 14–60,
+  or 35 until there are four. It can be switched off on the screen (`remind:false`).
+- **"Not now" is a snooze, never a dismissal** - `snoozeUntil`, 3 days on the backfill, 7 on the
+  reminder. Attention items can now carry a second, quieter button (`btn2`/`act2`); a card with two
+  stacks its buttons under the text (`.acard.two`).
+- **The calendar sheet stages until its button** - one `commit()`, one Undo, however many dates.
+  Logged days show and cannot be re-ticked; future days cannot be ticked.
+- `npm run test:mytherapy` (`scripts/check-my-therapy.mjs`, 47 checks).
 
 ## Cancellations & DNAs (added Aug 2026)
 Two kinds of missed session, and the charge is **stamped on the session**, never derived live from the policy.
