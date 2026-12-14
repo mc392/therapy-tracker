@@ -1277,6 +1277,24 @@ sections and gets one page — client hours, the in-person share, supervision an
   `infoDef()` from the report block would be a temporal dead zone and would throw at load — the
   same trap as `ATT_OK_PCT`.
 
+## Session-number tidy-up (Dec 2026)
+The session form already refused a **new** duplicate number; nothing repaired the ones already in
+the data (a typo months ago, or an import of an old spreadsheet). `numTidyPlans()` finds them and
+`numTidySheet()` offers the fix.
+- **The rule: put each client's sessions in date order (then time) and number them consecutively
+  from where their numbering already starts** - the first numbered session keeps its number less
+  its position, so a client imported at #12 stays at #12 rather than being renumbered from 1. For a
+  duplicate this means the **later-dated** of the two moves up and everything after it follows.
+- **It is suggested, never applied silently.** It rides the Home attention feed ("Session numbers
+  need tidying"), the session form's own duplicate warning links to it for an existing session, and
+  Settings › Check data lists it - nobody has to find a setting. Clients with a duplicate, a blank or
+  numbers out of date order are pre-ticked; a client with gaps only is offered unticked, because a
+  gap is sometimes deliberate (sessions logged elsewhere).
+- **One commit for the whole renumber**, so one Undo reverses it.
+- **"Leave as it is" stores the issue's signature** in `settings.numTidyIgnore[client]`, not a
+  flag: the same problem stays quiet, a new one on that client is raised again.
+- `npm run test:numbers` (`scripts/check-session-numbers.mjs`).
+
 ## Cancellations & DNAs (added Aug 2026)
 Two kinds of missed session, and the charge is **stamped on the session**, never derived live from the policy.
 - `settings.cancelRules = {window:[{hoursBefore,chargePct}], dnaChargePct}`. `cancelPolicy()` sorts windows **longest notice first** and `cancelPolicyPct(kind,hrs)` returns the first one the notice clears. Notice that clears no rule - and notice that was never recorded (`hrs==null`) - charges the **full fee**. That direction is deliberate: a draft that is too high gets corrected on the spot, one that is too low is a fee quietly written off. A therapist wanting a lower floor adds a rule at 0 hours.
