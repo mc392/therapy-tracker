@@ -417,6 +417,57 @@
   run("Pot: the year-end target is this year's own tax, buffered", function () {
     hist({ settings: { taxPot: { bufferPct: 10 } } });
     var p = taxPot(); return { act: Math.round(p.yearEnd), exp: Math.round(p.projected * 1.1) }; });
+  /* =========================================================================
+     3e. What was ACTUALLY paid on account (Dec 2026)
+     HMRC's rule: the balancing payment is the year's bill less the payments on account that
+     were MADE towards it. The instalments towards 2026-27 (TY) are due 31 Jan 2027 and
+     31 Jul 2027. E is the instalment as calculated - half of 2025-26's instalment base.
+     ========================================================================= */
+  var E = function () { return poaBase(ukTax(36000, "2025-26")) / 2; };
+  run("Paid on account: the balancing payment is the bill less what was actually paid", function () {
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 },
+      "2027-07-31": { date: "2027-07-25", amount: 1100 } } } });
+    return { act: Math.round(taxSchedule(TY).jan.balancing), exp: Math.round(taxLiability(TY).total - 1200 - 1100), tol: 1 }; });
+  run("Paid on account: an instalment not yet recorded still counts at what is due", function () {
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 } } } });
+    return { act: Math.round(taxSchedule(TY).jan.balancing), exp: Math.round(taxLiability(TY).total - 1200 - E()), tol: 1 }; });
+  run("Paid on account: a January total with no split changes nothing", function () {
+    hist(); var before = taxSchedule(TY).jan.balancing;
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 3000 } } } });
+    return { act: Math.round(taxSchedule(TY).jan.balancing), exp: Math.round(before), tol: 1 }; });
+  run("Paid on account: paying MORE than due is credited against January", function () {
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: E() + 500, poa: E() + 500 } } } });
+    return { act: Math.round(taxSchedule(TY).jan.balancing), exp: Math.round(taxLiability(TY).total - 2 * E() - 500), tol: 1 }; });
+  run("Paid on account: the paid instalment shows what was paid on its date", function () {
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 } } } });
+    var row = taxTimeline().filter(function (r) { return r.iso === "2027-01-31"; })[0];
+    var p = row && row.parts.filter(function (x) { return x.kind === "poa1"; })[0];
+    return { act: p ? p.amount + "/" + p.src : "missing", exp: "1200/paid" }; });
+  /* A reduction claim lowers BOTH instalments - so once the first was reduced, the second is
+     expected at the reduced figure, not the old one. */
+  run("Paid on account: after a reduction the July instalment is expected at the new size", function () {
+    hist({ settings: { taxYears: { "2026-27": { poaClaim: 1200 } },
+      taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 } } } });
+    var row = taxTimeline().filter(function (r) { return r.iso === "2027-07-31"; })[0];
+    return { act: row ? Math.round(row.total) : "missing", exp: 1200 }; });
+  run("Paid on account: …and January then wants the bill less the two reduced instalments", function () {
+    hist({ settings: { taxYears: { "2026-27": { poaClaim: 1200 } },
+      taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 } } } });
+    return { act: Math.round(taxSchedule(TY).jan.balancing), exp: Math.round(taxLiability(TY).total - 2400), tol: 1 }; });
+  run("Paid on account: 'just this once' leaves July at the full instalment", function () {
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2027-01-20", amount: 1200, poa: 1200 } } } });
+    var row = taxTimeline().filter(function (r) { return r.iso === "2027-07-31"; })[0];
+    return { act: row ? Math.round(row.total) : "missing", exp: Math.round(E()) }; });
+  run("Pot: instalments already paid towards this year come off what to keep back", function () {
+    hist(); var before = taxPot();
+    hist({ settings: { taxPaid: { "2027-01-31": { date: "2026-12-01", amount: 1200, poa: 1200 } } } });
+    var p = taxPot();
+    return { act: Math.round(p.floor), exp: Math.round(Math.max(0, before.earned - 1200) + before.committed), tol: 1,
+      note: "paid on account " + p.paidOnAccount }; });
+  run("Pot: nothing paid on account leaves the floor as earned plus earlier years", function () {
+    hist(); var p = taxPot();
+    return { act: p.paidOnAccount + "/" + Math.round(p.floor), exp: "0/" + Math.round(p.earned + p.committed) }; });
+
   run("Pot: a recorded balance is measured against the target", function () {
     hist({ settings: { taxPot: { bufferPct: 10, balance: 5000 } } });
     var p = taxPot();
