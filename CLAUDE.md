@@ -1048,6 +1048,28 @@ Collapsed `<details class="dz">` → `dzMenu()`. Four routes, all gated by `dzCo
 ## Peer supervision (added Aug 2026)
 `S.peerSupervision` is a separate log from `S.supervision`, reached from a third sub-tab on Supervision. Its hours are added to the **total accreditation hours** in `mountAccreditation()` and are deliberately absent from `sup`, the only figure the 1:6 ratio sees. Keeping the two arrays apart is what makes that rule visible - don't merge them with a `type` field. A peer entry's optional `cost` feeds `tyNet()` like clinical supervision does.
 
+## My therapy - sessions with her own therapist (v13, Dec 2026)
+**Practice › My therapy**, its own segment directly after Supervision (`feat("mytherapy")`, absent =
+on). A date per session and nothing else - for the record. `myTherapyPanel()`, `ptForm()`,
+`ptBackfillSheet()`.
+- **Beside Supervision, never inside it, and it counts toward NOTHING** - not supervision, not the
+  1:6 ratio, not the CPD target, not a report. A sub-tab under Supervision or a CPD kind would say
+  otherwise. `CPD_KINDS.personal` (hours claimed as CPD) is a different thing and the two never read
+  each other. The dates do ride along in the supervision CSV as `personal therapy` rows, because
+  some courses ask to see them.
+- **Two prompts on the Home attention feed, from `ptPrompt()` (pure).** Until
+  `settings.personalTherapy.backfillDone`, a **backfill** card asks her to tick past dates on a
+  calendar - adding dates is NOT saying the past is done; only "That's everything" (the screen) or
+  the "that's all" box (the calendar sheet) ends it. After that, a **reminder** when nothing is
+  logged for `ptRemindAfter()` days: 1.5x the median gap of her last nine sessions, clamped 14–60,
+  or 35 until there are four. It can be switched off on the screen (`remind:false`).
+- **"Not now" is a snooze, never a dismissal** - `snoozeUntil`, 3 days on the backfill, 7 on the
+  reminder. Attention items can now carry a second, quieter button (`btn2`/`act2`); a card with two
+  stacks its buttons under the text (`.acard.two`).
+- **The calendar sheet stages until its button** - one `commit()`, one Undo, however many dates.
+  Logged days show and cannot be re-ticked; future days cannot be ticked.
+- `npm run test:mytherapy` (`scripts/check-my-therapy.mjs`, 47 checks).
+
 ## Long lists: folding history away (added Aug 2026)
 Five lists grow with the practice - Practice › Clients, Practice › Trends (attendance, missed sessions, long-term) and Sessions › All. Each lists what's current and folds the rest into an aggregate row that expands on demand.
 - **`trendsIsCurrent(c, lastDate)` is the single definition** of "still current", shared by every per-client list so a client can't read as current in one and folded in the next. Status leads - category `Finished` is out - with a `TRENDS_RECENT_DAYS` (365) backstop, because a status nobody updated is exactly what the Review status card exists to catch.
@@ -1278,28 +1300,6 @@ sections and gets one page — client hours, the in-person share, supervision an
 - The two `infoDef` topics are registered **with all the others, after `const INFO`**. Calling
   `infoDef()` from the report block would be a temporal dead zone and would throw at load — the
   same trap as `ATT_OK_PCT`.
-
-## My therapy - sessions with her own therapist (v13, Dec 2026)
-**Practice › My therapy**, its own segment directly after Supervision (`feat("mytherapy")`, absent =
-on). A date per session and nothing else - for the record. `myTherapyPanel()`, `ptForm()`,
-`ptBackfillSheet()`.
-- **Beside Supervision, never inside it, and it counts toward NOTHING** - not supervision, not the
-  1:6 ratio, not the CPD target, not a report. A sub-tab under Supervision or a CPD kind would say
-  otherwise. `CPD_KINDS.personal` (hours claimed as CPD) is a different thing and the two never read
-  each other. The dates do ride along in the supervision CSV as `personal therapy` rows, because
-  some courses ask to see them.
-- **Two prompts on the Home attention feed, from `ptPrompt()` (pure).** Until
-  `settings.personalTherapy.backfillDone`, a **backfill** card asks her to tick past dates on a
-  calendar - adding dates is NOT saying the past is done; only "That's everything" (the screen) or
-  the "that's all" box (the calendar sheet) ends it. After that, a **reminder** when nothing is
-  logged for `ptRemindAfter()` days: 1.5x the median gap of her last nine sessions, clamped 14–60,
-  or 35 until there are four. It can be switched off on the screen (`remind:false`).
-- **"Not now" is a snooze, never a dismissal** - `snoozeUntil`, 3 days on the backfill, 7 on the
-  reminder. Attention items can now carry a second, quieter button (`btn2`/`act2`); a card with two
-  stacks its buttons under the text (`.acard.two`).
-- **The calendar sheet stages until its button** - one `commit()`, one Undo, however many dates.
-  Logged days show and cannot be re-ticked; future days cannot be ticked.
-- `npm run test:mytherapy` (`scripts/check-my-therapy.mjs`, 47 checks).
 
 ## Cancellations & DNAs (added Aug 2026)
 Two kinds of missed session, and the charge is **stamped on the session**, never derived live from the policy.
