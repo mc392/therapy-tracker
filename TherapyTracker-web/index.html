@@ -1366,6 +1366,25 @@ html[data-theme="dark"] #splash .sp-word span{color:#B7C7BC}
 .setsum{background:var(--soft);border:1px solid var(--line);border-radius:13px;padding:12px 14px;font-size:var(--t-s);line-height:1.85}
 .setsum div{display:flex;gap:10px;justify-content:space-between}
 .setsum b{color:var(--brand-dark);text-align:right}
+/* My therapy - the backfill calendar */
+.ptcalhead{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+.ptcalhead .ptmonth{flex:1;text-align:center;font-size:var(--t-md)}
+.ptcal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.ptdow{text-align:center;font-size:var(--t-xs);color:var(--muted);font-weight:650;padding-bottom:2px}
+.ptday{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:var(--t-base);font-weight:600;cursor:pointer;padding:0}
+.ptday:disabled{opacity:.35;cursor:default}
+.ptday.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.ptday.had,.ptday.had:disabled{opacity:1;background:color-mix(in srgb,var(--brand) 16%,transparent);border-color:transparent;color:var(--brand-dark)}
+.ptdot{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px}
+.ptdot.on{background:var(--brand)} .ptdot.had{background:color-mix(in srgb,var(--brand) 16%,transparent)}
+.ptdone,.ptremind{display:flex;gap:8px;align-items:flex-start;font-size:var(--t-base);margin-top:12px}
+.ptremind .small{display:inline}
+.ptsum{font-size:var(--t-base);margin:6px 0 0}
+.ptyear summary{cursor:pointer;padding:6px 0}
+.ptchips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 10px}
+.ptchips .chip{border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.acard.two{flex-wrap:wrap}
+.acard.two .abtns{flex-basis:100%;display:flex;justify-content:flex-end;gap:8px}
 </style>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"></head>
 <body>
@@ -1518,7 +1537,7 @@ const MAX_SNAP=120;
 /* Data schema version, stamped on state and on every backup. Bump when a change would be
    misread by an older build, and add the matching step to migrate(). Data with no stamp is v1
    (everything written before versioning existed). */
-const SCHEMA_VERSION=12;
+const SCHEMA_VERSION=13;   /* v13: S.personalTherapy - see My therapy */
 function stateSchemaVersion(st){const v=st&&st.meta&&+st.meta.schemaVersion;return v>0?v:1;}
 
 function clone(o){return JSON.parse(JSON.stringify(o))}
@@ -1673,7 +1692,9 @@ function normalize(st){
      workshop cost is a business cost, and ledgerBetween is the only place costs are totalled.
      A `cost` here would be a second one, and the MTD quarters would stop reconciling to tyNet. */
   st.cpd=st.cpd||[];
-  ["roomRentHistory","expenses","otherIncome","peerSupervision","cpd"].forEach(k=>st[k].forEach(x=>{if(x&&!x._id)x._id=uid()}));
+  /* v13: sessions with the practitioner's own therapist - a date each, for the record only */
+  st.personalTherapy=Array.isArray(st.personalTherapy)?st.personalTherapy:[];
+  ["roomRentHistory","expenses","otherIncome","peerSupervision","cpd","personalTherapy"].forEach(k=>st[k].forEach(x=>{if(x&&!x._id)x._id=uid()}));
   st.rooms.forEach(r=>{if(r&&r.billing==null)r.billing="session"}); // absent billing mode = per-session, the only mode before v3
   /* accreditation hours (Form 3A): supervision totals are entered manually; clinical hours come from logged sessions */
   st.accreditation=st.accreditation||{}; const ac=st.accreditation;
@@ -3192,7 +3213,7 @@ let pracTab="clients", moneySeg="overview", taxSeg="now";
 const TREND_SEGS=[["clients","Clients"],["money","Money"],["time","Time"],["you","You"]];
 let trendSeg="clients";
 function setSeg(tab,seg){
-  if(tab==="practice"&&["clients","trends","rooms","supervision","reports"].indexOf(seg)>=0)pracTab=seg;
+  if(tab==="practice"&&["clients","trends","rooms","supervision","mytherapy","reports"].indexOf(seg)>=0)pracTab=seg;
   else if(tab==="money"&&["overview","costs","table"].indexOf(seg)>=0)moneySeg=seg;
   else if(tab==="tax"&&["now","estimate","payments","allowances","mtd"].indexOf(seg)>=0)taxSeg=seg;
 }
@@ -7071,6 +7092,8 @@ VIEWS.practice=function(){
   const segs=[["clients","Clients"]];
   segs.push(["rooms","Rooms"]);
   if(feat("supervision"))segs.push(["supervision","Supervision"]);
+  /* My therapy sits beside Supervision, never inside it: it is not supervision and counts toward nothing */
+  if(feat("mytherapy"))segs.push(["mytherapy","My therapy"]);
   if(feat("trends"))segs.push(["trends","Business analytics"]);
   /* Reports sits AFTER Business analytics deliberately: the first three segments are places you
      go to do something and the last two are places you go to produce something, so the reading
@@ -7079,6 +7102,7 @@ VIEWS.practice=function(){
   if(pracTab==="supervision"&&!feat("supervision"))pracTab="clients";
   if(pracTab==="trends"&&!feat("trends"))pracTab="clients";
   if(pracTab==="reports"&&!feat("reports"))pracTab="clients";
+  if(pracTab==="mytherapy"&&!feat("mytherapy"))pracTab="clients";
   v.innerHTML=segBar("crtab",segs,pracTab)+'<div id="crbody"></div>';
   const body=v.querySelector("#crbody");
   /* Clients is a PANEL with its own inner strip, the same shape as Supervision: the people, and
@@ -7278,7 +7302,9 @@ VIEWS.practice=function(){
   const route=()=>{
     return pracTab==="rooms"?renderRooms():pracTab==="trends"?renderMetrics()
     :pracTab==="reports"?renderReports(body)
-    :pracTab==="supervision"?renderSupervision():renderClients();};
+    :pracTab==="supervision"?renderSupervision()
+    :pracTab==="mytherapy"?(body.innerHTML="",body.appendChild(myTherapyPanel()))
+    :renderClients();};
   wireSegBar(v,"crtab","practice",route);
   route();return v;
 };
@@ -9430,6 +9456,10 @@ infoDef("supervising","Supervising others",
   '<p class="small">What changes is that supervision you <b>give</b> is not client work. It is left out of your clinical hours, the 1:6 ratio on Form 3A, every report, the Clients section of Business analytics, and the schedule shared with GroundWork Notes. Counting it would flatter your ratio in the direction that hides a problem.</p>'+
   '<p class="small">It still counts toward your working week - capacity, load, the hourly rate - because it is time you worked.</p>'+
   '<p class="small muted">Supervision usually runs longer than a therapy session. Set a usual length on the supervisee’s record and every session with them counts at that length unless you record a different one.</p>');
+infoDef("my-therapy","Sessions with your own therapist",
+  "<p>A date for each session with your own therapist, for your records - some training courses and professional bodies ask to see that you are in personal therapy.</p>"+
+  "<p>It counts toward <b>nothing</b>: not supervision, not the 1:6 ratio, not your CPD target, not any report. If your body lets you claim personal therapy as CPD <i>hours</i>, log those separately under Supervision › CPD.</p>"+
+  "<p>Until you tell it the past is all in, Home asks you to tick your earlier sessions on a calendar. After that it only reminds you when none has been logged for about one and a half times your usual gap.</p>");
 infoDef("peer-counts","What peer supervision counts toward",
   '<p class="small">Peer supervision adds to your <b>total accreditation hours</b> on Supervision \u203a Insights, and to your CPD hours if you have said it should.</p>'+
   '<p class="small">It is deliberately kept out of the <b>1:6 clinical-to-supervision ratio</b>, which only counts formal clinical supervision \u2014 that is the BACP rule, not an app decision.</p>'+
@@ -12558,6 +12588,191 @@ function supervisionForm(s){
   openSheet(isNew?"New supervision":"Edit supervision",body);
 }
 /* Peer supervision: hours toward the accreditation total, never toward the 1:6 ratio. */
+/* ============ My therapy: sessions with the practitioner's OWN therapist (Dec 2026) ============
+   A date and nothing else - for the record, not for any figure. Deliberately its own log and its
+   own Practice segment rather than a Supervision sub-tab or a CPD kind: it is not supervision,
+   it counts toward nothing (no ratio, no CPD target, no report), and putting it under either
+   would make it look like it does. CPD_KINDS' "personal therapy" kind is a separate thing - HOURS
+   claimed towards a CPD target - and the two never read each other.
+
+   Two prompts, in this order:
+   1. BACKFILL - until the reader says the past is all in (`backfillDone`), Home asks her to tick
+      past dates on a calendar. "Not now" snoozes it for PT_SNOOZE_DAYS; it always comes back.
+   2. REMINDER - after that, if nothing has been logged for a while. "A while" is her own rhythm
+      (1.5x the median gap of her recent sessions, kept between 14 and 60 days), or 35 days until
+      there are enough sessions to measure one. Can be switched off on the screen.
+   Settings live in `settings.personalTherapy` so they travel with a backup. */
+const PT_SNOOZE_DAYS=3, PT_REMIND_SNOOZE_DAYS=7, PT_DEFAULT_REMIND=35;
+function ptList(){return (S.personalTherapy||[]).filter(x=>x&&x.date).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);}
+function ptCfg(){const s=settings();if(!s.personalTherapy||typeof s.personalTherapy!=="object")s.personalTherapy={};return s.personalTherapy;}
+function ptPast(){const t=today();return ptList().filter(x=>parseD(x.date)<=t);}
+/* the typical gap between her sessions, in days - null until there are four to measure */
+function ptCadence(){
+  const l=ptPast().slice(-9);
+  if(l.length<4)return null;
+  const g=[];for(let i=1;i<l.length;i++)g.push(Math.round((parseD(l[i].date)-parseD(l[i-1].date))/86400000));
+  g.sort((a,b)=>a-b);const m=g.length%2?g[(g.length-1)/2]:(g[g.length/2-1]+g[g.length/2])/2;
+  return m>0?m:null;
+}
+function ptRemindAfter(){const c=ptCadence();return c?Math.max(14,Math.min(60,Math.round(c*1.5))):PT_DEFAULT_REMIND;}
+/* What, if anything, Home should say today. Pure: reads S and today(), writes nothing. */
+function ptPrompt(){
+  if(!feat("mytherapy"))return null;
+  const cfg=(S.settings&&S.settings.personalTherapy)||{}, t=today();
+  if(cfg.snoozeUntil&&parseD(cfg.snoozeUntil)>t)return null;
+  if(!cfg.backfillDone)return {kind:"backfill",n:ptList().length};
+  if(cfg.remind===false)return null;
+  const l=ptPast();
+  const lastISO=l.length?l[l.length-1].date:(cfg.backfillAt||null);
+  if(!lastISO)return null;
+  const days=Math.floor((t-parseD(lastISO))/86400000), after=ptRemindAfter();
+  return days>after?{kind:"remind",days,after,last:l.length?lastISO:null}:null;
+}
+async function ptSnooze(days){
+  ptCfg().snoozeUntil=isoD(addDays(today(),days));
+  await commit("My therapy: reminder put off for "+plural(days,"day"));
+}
+async function ptBackfillDone(){
+  const c=ptCfg();c.backfillDone=true;c.backfillAt=isoD(today());delete c.snoozeUntil;
+  await commit("My therapy: past sessions all added");
+}
+function ptAttentionItem(){
+  const p=ptPrompt();if(!p)return null;
+  if(p.kind==="backfill")return {cls:"acc",e:gi("sapling"),
+    msg:"<b>Add your past sessions with your therapist</b>",
+    sub:p.n?(plural(p.n,"date")+" so far · tick the rest on a calendar"):"tick the dates on a calendar - it takes a minute",
+    btn:"Add dates",act:()=>ptBackfillSheet(),
+    btn2:"Not now",act2:async()=>{await ptSnooze(PT_SNOOZE_DAYS);toast("I’ll ask again in "+plural(PT_SNOOZE_DAYS,"day"));go("home",{keepScroll:true});}};
+  return {cls:"acc",e:gi("sapling"),
+    msg:"<b>No session with your therapist logged</b> · "+p.days+" days",
+    sub:p.last?("last was "+fmtD(p.last)):"nothing logged since you finished adding past sessions",
+    btn:"Log it",act:()=>ptForm(null),
+    btn2:"Not now",act2:async()=>{await ptSnooze(PT_REMIND_SNOOZE_DAYS);toast("I’ll remind you again in a week");go("home",{keepScroll:true});}};
+}
+/* after any change on the My therapy screen or its sheets: redraw wherever the reader is */
+function ptRefresh(){go(curTab(),{keepScroll:true});}
+function ptForm(p){
+  const isNew=!p;
+  const m=p?clone(p):{_id:uid(),date:isoD(today())};
+  const body=el('<div></div>');
+  body.innerHTML='<label>Date</label><input type="date" id="pt_date" value="'+esc(m.date)+'" max="'+isoD(today())+'">'+
+    '<p class="small muted">Just the date, for your records. Several past dates at once? '+
+      '<a href="#" id="pt_many">Tick them on a calendar ›</a></p>'+
+    '<button class="btn full mt" id="ptSave">Save</button>'+
+    (isNew?"":'<button class="btn danger full mt" id="ptDel">Delete</button>');
+  const g=s=>body.querySelector(s);
+  g("#pt_many").onclick=e=>{e.preventDefault();closeSheet();ptBackfillSheet();};
+  g("#ptSave").onclick=async()=>{
+    const d=g("#pt_date").value;
+    if(!d){toast("Pick a date");Sfx.error();return;}
+    if(ptList().some(x=>x.date===d&&x._id!==m._id)){toast("That date is already logged");Sfx.error();return;}
+    S.personalTherapy=S.personalTherapy||[];
+    const ex=S.personalTherapy.find(x=>x._id===m._id);
+    m.date=d;
+    if(ex)Object.assign(ex,m);else S.personalTherapy.push(m);
+    const c=ptCfg();if(c.backfillDone)delete c.snoozeUntil;   /* logging answers the reminder */
+    await commit((ex?"Edited":"Added")+" session with my therapist: "+d);
+    closeSheet();toast("Saved");ptRefresh();};
+  if(!isNew)g("#ptDel").onclick=async()=>{
+    S.personalTherapy=(S.personalTherapy||[]).filter(x=>x._id!==m._id);
+    await commit("Deleted session with my therapist: "+m.date);closeSheet();toast("Deleted");ptRefresh();};
+  openSheet(isNew?"Session with my therapist":"Edit session with my therapist",body);
+}
+/* Tick past dates on a month calendar. Staged until the button - closing the sheet discards,
+   and the save is one commit (one Undo) however many dates were ticked. Days already logged
+   show as logged and cannot be ticked again; days in the future cannot be ticked at all. */
+function ptBackfillSheet(){
+  const t=today(), have=new Set(ptList().map(x=>x.date)), pick=new Set();
+  const cfg=ptCfg();
+  let y=t.getFullYear(), mo=t.getMonth();
+  const body=el('<div class="ptfill"></div>');
+  const MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const draw=()=>{
+    const first=new Date(y,mo,1), days=new Date(y,mo+1,0).getDate(), lead=(first.getDay()+6)%7;
+    const atNow=(y===t.getFullYear()&&mo===t.getMonth());
+    let g='<div class="ptcalhead"><button class="btn sec sm" data-nav="-12" aria-label="Back a year">«</button>'+
+      '<button class="btn sec sm" data-nav="-1" aria-label="Previous month">‹</button>'+
+      '<b class="ptmonth">'+MON[mo]+" "+y+'</b>'+
+      '<button class="btn sec sm" data-nav="1" aria-label="Next month"'+(atNow?" disabled":"")+'>›</button>'+
+      '<button class="btn sec sm" data-nav="12" aria-label="Forward a year"'+(y>=t.getFullYear()||new Date(y+1,mo,1)>t?" disabled":"")+'>»</button></div>'+
+      '<div class="ptcal">'+["M","T","W","T","F","S","S"].map(d=>'<span class="ptdow">'+d+'</span>').join("");
+    for(let i=0;i<lead;i++)g+='<span></span>';
+    for(let d=1;d<=days;d++){
+      const dt=new Date(y,mo,d), iso=isoD(dt);
+      const fut=dt>t, had=have.has(iso), on=pick.has(iso);
+      g+='<button class="ptday'+(on?" on":"")+(had?" had":"")+'" data-d="'+iso+'"'+((fut||had)?" disabled":"")+
+        ' aria-pressed="'+(on||had)+'">'+d+'</button>';
+    }
+    g+='</div><p class="small muted ptkey"><span class="ptdot had"></span> already logged &nbsp; <span class="ptdot on"></span> ticked now</p>';
+    const n=pick.size, mInMonth=[...pick].filter(x=>x.slice(0,7)===y+"-"+String(mo+1).padStart(2,"0")).length;
+    g+='<p class="small">'+(n?("<b>"+plural(n,"date")+" ticked</b>"+(n>mInMonth?" across several months":"")):"Tap each day you saw your therapist. Use ‹ › to move between months.")+'</p>'+
+      (cfg.backfillDone?"":'<label class="ptdone"><input type="checkbox" id="ptAll"'+(body._all?" checked":"")+'> That’s all my past sessions - stop asking me to add them</label>')+
+      '<button class="btn full mt" id="ptAdd"'+(n||body._all?"":" disabled")+'>'+(n?("Add "+plural(n,"session")):"Done")+'</button>';
+    body.innerHTML=g;
+    body.querySelectorAll("[data-nav]").forEach(b=>b.onclick=()=>{
+      const k=+b.dataset.nav; const nd=new Date(y,mo+k,1); if(nd>t)return; y=nd.getFullYear();mo=nd.getMonth();draw();});
+    body.querySelectorAll(".ptday").forEach(b=>b.onclick=()=>{const d=b.dataset.d;
+      if(pick.has(d))pick.delete(d);else pick.add(d);haptic("select");draw();});
+    const all=body.querySelector("#ptAll"); if(all)all.onchange=()=>{body._all=all.checked;draw();};
+    body.querySelector("#ptAdd").onclick=async()=>{
+      S.personalTherapy=S.personalTherapy||[];
+      [...pick].sort().forEach(d=>S.personalTherapy.push({_id:uid(),date:d}));
+      if(body._all){cfg.backfillDone=true;cfg.backfillAt=isoD(today());}
+      delete cfg.snoozeUntil;
+      await commit((n?("Added "+plural(n,"session")+" with my therapist"):"My therapy")+(body._all?" - past sessions all added":""));
+      closeSheet();
+      toast(n?("Added "+plural(n,"date")+(body._all?" - that’s the past done":"")):"Past sessions marked as done");
+      ptRefresh();};
+  };
+  draw();
+  openSheet("Past sessions with my therapist",body);
+}
+/* Practice › My therapy */
+function myTherapyPanel(){
+  const v=el('<div></div>');
+  const l=ptList(), cfg=ptCfg(), t=today();
+  const past=l.filter(x=>parseD(x.date)<=t);
+  const yr=addDays(t,-365), inYear=past.filter(x=>parseD(x.date)>yr).length;
+  const last=past.length?past[past.length-1].date:null;
+  const cad=ptCadence();
+  let h='<div class="card" id="ptCard">'+cardHead("Sessions with my therapist","my-therapy")+
+    '<p class="ptsum"><b>'+inYear+'</b> in the last 12 months · <b>'+l.length+'</b> logged in all'+
+      (last?'<br><span class="muted">Last session '+esc(fmtD(last))+'</span>':'')+'</p>'+
+    '<div class="row mt"><button class="btn" id="ptLog">'+gi("plus")+' Log one</button>'+
+    '<button class="btn sec" id="ptMany">'+gi("calendar")+' Tick dates</button></div>';
+  if(!cfg.backfillDone){
+    h+='<div class="vmsg calm mt" id="ptBackfill"><b>Still adding past sessions?</b> Tick them on the calendar a month at a time. '+
+      'Home will keep asking until you say they are all in.'+
+      '<div class="row mt"><button class="btn sm" id="ptMany2">Add past dates</button>'+
+      '<button class="btn ghost sm" id="ptDone">That’s everything</button></div></div>';
+  }else{
+    h+='<label class="ptremind mt"><input type="checkbox" id="ptRemind"'+(cfg.remind===false?"":" checked")+'> '+
+      'Remind me on Home if none is logged for '+ptRemindAfter()+' days'+
+      '<span class="small muted"> · '+(cad?("about 1½ times your usual gap of "+plural(Math.round(cad),"day")):"until there are enough sessions to learn your rhythm")+'</span></label>';
+  }
+  h+='</div>';
+  if(l.length){
+    const by={};l.slice().reverse().forEach(x=>{const k=x.date.slice(0,4);(by[k]=by[k]||[]).push(x);});
+    h+='<div class="card">'+Object.keys(by).sort().reverse().map((k,i)=>
+      '<details class="ptyear"'+(i===0?" open":"")+'><summary><b>'+k+'</b> <span class="muted">· '+plural(by[k].length,"session")+'</span></summary>'+
+      '<div class="ptchips">'+by[k].map(x=>'<button class="chip" data-pt="'+esc(x._id)+'">'+esc(fmtDM(x.date))+'</button>').join("")+'</div></details>').join("")+
+      '<p class="small muted">Tap a date to change or delete it.</p></div>';
+  }else{
+    h+=emptyNote("Nothing logged yet. Tick past dates on the calendar, or log today’s session.");
+  }
+  v.innerHTML=h;
+  const q=s=>v.querySelector(s);
+  q("#ptLog").onclick=()=>ptForm(null);
+  q("#ptMany").onclick=()=>ptBackfillSheet();
+  if(q("#ptMany2"))q("#ptMany2").onclick=()=>ptBackfillSheet();
+  if(q("#ptDone"))q("#ptDone").onclick=async()=>{await ptBackfillDone();toast("Done - I’ll only remind you if it’s been a while");ptRefresh();};
+  if(q("#ptRemind"))q("#ptRemind").onchange=async e=>{const c=ptCfg();
+    if(e.target.checked)delete c.remind;else c.remind=false;
+    await commit("My therapy: reminders "+(e.target.checked?"on":"off"));};
+  v.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{const x=(S.personalTherapy||[]).find(z=>z._id===b.dataset.pt);if(x)ptForm(x);});
+  wireInfo(v);
+  return v;
+}
 function peerForm(p){
   const isNew=!p;
   const m=p?clone(p):{_id:uid(),date:isoD(today()),hours:1.5,with:((S.peerSupervision||[]).slice(-1)[0]||{}).with||"",cost:0,notes:""};
@@ -12705,6 +12920,7 @@ function attentionItems(){
     if(cp.ready&&cp.recent===0)items.push({cls:"acc",e:gi("cpd"),msg:"<b>No CPD in the last 90 days</b>",
       sub:cp.total+" of "+cp.target+" hrs in the last year",btn:"Log CPD",act:()=>cpdForm(null)});
   }
+  const pti=ptAttentionItem(); if(pti)items.push(pti);
   const bi=backupDueInfo();
   if(bi.due)items.push({cls:"brand",e:gi("backup"),msg:"<b>Back up your data</b>"+(bi.acts?" · "+bi.acts+" change"+(bi.acts===1?"":"s")+" unsaved":""),
     sub:bi.days!=null?(bi.days+" days since last backup"):"never backed up on this device",btn:"Back up",
@@ -12714,10 +12930,14 @@ function attentionItems(){
 function renderAttention(host){
   const items=attentionItems();
   if(!items.length){host.innerHTML='<div class="allclear"><span class="ace">'+gi("done")+'</span>All clear - nothing needs you today</div>';return;}
-  host.innerHTML=items.map((it,i)=>'<div class="acard '+it.cls+'" data-i="'+i+'"><span class="ae">'+it.e+'</span>'+
+  host.innerHTML=items.map((it,i)=>'<div class="acard '+it.cls+(it.btn2?" two":"")+'" data-i="'+i+'"><span class="ae">'+it.e+'</span>'+
     '<div class="am">'+it.msg+(it.sub?'<div class="sub">'+it.sub+'</div>':'')+'</div>'+
-    '<button class="btn sm">'+esc(it.btn)+'</button></div>').join("");
-  host.querySelectorAll(".acard").forEach(c=>{c.querySelector("button").onclick=()=>items[+c.dataset.i].act();});
+    (it.btn2?'<div class="abtns"><button class="btn ghost sm a2">'+esc(it.btn2)+'</button><button class="btn sm a1">'+esc(it.btn)+'</button></div>'
+      :'<button class="btn sm a1">'+esc(it.btn)+'</button>')+'</div>').join("");
+  /* an optional second, quieter button - "Not now" on a prompt that is allowed to be put off */
+  host.querySelectorAll(".acard").forEach(c=>{const it=items[+c.dataset.i];
+    c.querySelector(".a1").onclick=()=>it.act();
+    const b2=c.querySelector(".a2");if(b2)b2.onclick=()=>it.act2();});
 }
 
 /* ============ Swipe-to-mark-paid ============ */
@@ -13654,6 +13874,9 @@ function exportSupervisionCSV(){
     supervisor:x.provider||"",clientHrsReviewed:"",hours:(+x.hours||0),cost:"",
     clientsDiscussed:[x.title||"",x.notes||""].filter(Boolean).join(" \u2014 "),
     taxYear:x.date?taxYear(x.date):""}));
+  /* sessions with her own therapist: a date and nothing else, but some courses ask to see them */
+  (S.personalTherapy||[]).forEach(x=>out.push({type:"personal therapy",date:x.date||"",supervisor:"",
+    clientHrsReviewed:"",hours:"",cost:"",clientsDiscussed:"",taxYear:x.date?taxYear(x.date):""}));
   out.sort((a,b)=>parseD(a.date)-parseD(b.date)).forEach(rec=>rows.push(cols.map(c=>csvCell(rec[c])).join(",")));
   download("groundwork-supervision-"+isoD(today())+".csv",rows.join("\n"),"text/csv");toast("Supervision CSV downloaded")}
 /* Costs and other income, with each recurring row expanded into the months it actually covers
@@ -14397,6 +14620,7 @@ const FEATURES=[
   {k:"accreditation",ic:gi("accreditation"), n:"Accreditation hours",    d:"Clinical vs supervision hours and the 1:6 ratio, for BACP Form 3A. Lives inside Supervision › Insights.",dep:"supervision"},
   {k:"peer",         ic:gi("peer"), n:"Peer supervision",       d:"A separate log for peer supervision hours - added to your total accreditation hours, kept out of the 1:6 ratio.",dep:"supervision"},
   {k:"supervising",  ic:gi("supervision"), n:"Supervising others",  d:"For practitioners who also supervise. Mark a client record as a supervisee and their sessions are billed and diarised as usual but kept out of your clinical hours, the 1:6 ratio, reports and client analytics. A Supervising tab inside Supervision.",dep:"supervision"},
+  {k:"mytherapy",    ic:gi("sapling"), n:"My therapy",            d:"The dates of your sessions with your own therapist, for your records. Counts toward nothing. Lives inside Practice, beside Supervision."},
   {k:"trends",       ic:gi("trends"), n:"Business analytics",      d:"Retention funnel, attendance against expected frequency, missed sessions and how long clients stay. Lives inside Practice."},
   {k:"reports",      ic:gi("page"), n:"Reports",                d:"Build a report of hours, supervision and CPD over any period — for a course, a placement or a professional body. Lives inside Practice, after Business analytics."},
   {k:"finances",     ic:gi("finances"), n:"Costs & other income",   d:"Business costs (insurance, wifi, monthly room rent) and income that isn’t a client session. Both feed your net income and tax figures.",dep:"money"},
@@ -15653,6 +15877,7 @@ const APP_MAP=[
   {tab:"practice",rows:[["clients","Clients","codes, status, fees and each client’s profile — plus the organisations that pay for them"],
     ["rooms","Rooms","what each room costs you and how it is charged"],
     ["supervision","Supervision","the log, peer supervision, CPD hours and Form 3A",()=>feat("supervision")],
+    ["mytherapy","My therapy","the dates of your sessions with your own therapist",()=>feat("mytherapy")],
     ["trends","Business analytics","what your records say about clients, money, time and you",()=>feat("trends")],
     ["reports","Reports","a report of hours, supervision and CPD to print or hand over",()=>feat("reports")]]},
   {tab:"money",rows:[["overview","Overview","what came in, and what is still owed"],
@@ -15676,7 +15901,8 @@ const APP_JOBS=[
     ["Export a backup",()=>go("settings",{openGroup:"data"})]]],
   ["Every month",[
     ["Settle room fees and rent",()=>goRoomCosts(),()=>feat("money")&&(anyPerUseRoom()||S.rooms.some(r=>roomBilling(r)==="monthly"))],
-    ["Log supervision",()=>supervisionForm(null),()=>feat("supervision")]]],
+    ["Log supervision",()=>supervisionForm(null),()=>feat("supervision")],
+    ["Log sessions with your own therapist",()=>ptForm(null),()=>feat("mytherapy")]]],
   ["Every few months",[
     ["Read Business analytics",()=>go("practice",{seg:"trends"}),()=>feat("trends")],
     ["Glance at Tax › Now",()=>go("tax",{seg:"now"}),()=>feat("tax")]]],

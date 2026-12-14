@@ -283,9 +283,9 @@ const results = await page.evaluate(async () => {
   ok("Supervising others is a feature that depends on Supervision", sf && sf.dep === "supervision");
   { const w = { features: {} }; revealApplySimple(w);
     ok("the simple preset does not decide it - setup asks", w.features.supervising === undefined); }
-  ok("the schema version is 12", SCHEMA_VERSION === 12, SCHEMA_VERSION);
+  ok("the schema version is at least 12", SCHEMA_VERSION >= 12, SCHEMA_VERSION);
   /* validateImport takes the STATE, whose version lives in meta - not the backup envelope. */
-  ok("a backup newer than this build is refused", validateImport({ clients: [], sessions: [], meta: { schemaVersion: 13 } }).ok === false);
+  ok("a backup newer than this build is refused", validateImport({ clients: [], sessions: [], meta: { schemaVersion: SCHEMA_VERSION + 1 } }).ok === false);
   ok("a v11 backup still restores here", validateImport({ clients: [], sessions: [], meta: { schemaVersion: 11 } }).ok === true);
 
   return out;
