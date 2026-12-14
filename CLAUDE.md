@@ -1,5 +1,17 @@
 # GroundWork - Claude Code Reference
 
+## Read first: what "the app" means
+- **"GroundWork", "the app", "the tracker" or "GroundWork tracker" means the WEB app**:
+  `TherapyTracker-web/index.html`, served at `groundworkpractice.co.uk`, which is what Charlotte
+  uses. Make every requested change there and only there.
+- **Do not touch the iOS wrapper** (`ios/`, the native block at the end of `index.html`,
+  `capacitor.config.json`, `scripts/*native*`, `testflight.yml`) unless the request explicitly says
+  iOS, iPhone app, native app, App Store or TestFlight. It is frozen - see *Native iOS wrapper -
+  FROZEN* below. A web change that breaks an iOS-only seam is fine; `npm run check` only warns.
+- **"GroundWork Notes" / "notes" is a different app** - native Swift, in the separate
+  `mc392/notes-vault` repo. Only work on it when it is named. The one link between the two is the
+  schedule file (`syncSchedules()`); keep `scripts/check-schedule-parity.mjs` passing.
+
 ## Project overview
 Single-file offline PWA for Charlotte Bloor Therapy (UK sole-trader therapist). Tracks clients, sessions, rooms, supervision, and payments. Installable on iOS/Android/desktop via PWA.
 
